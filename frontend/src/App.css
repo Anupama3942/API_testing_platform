@@ -1,0 +1,53 @@
+.container {
+  max-width: 800px;
+  margin: 80px auto;
+  padding: 24px;
+}
+
+.subtitle {
+  color: #94a3b8;
+  font-size: 12px;
+  letter-spacing: 2px;
+}
+
+h1 {
+  font-size: 36px;
+  margin-bottom: 12px;
+}
+
+.status-card {
+  margin-top: 32px;
+  background: #1e293b;
+  border: 1px solid #334155;
+  border-radius: 12px;
+  padding: 24px;
+}
+
+.online {
+  color: #4ade80;
+  font-weight: bold;
+}
+
+.offline {
+  color: #f87171;
+  font-weight: bold;
+}
+
+button {
+  background: #2563eb;
+  color: white;
+  border: none;
+  padding: 12px 20px;
+  border-radius: 8px;
+  cursor: pointer;
+  margin-top: 16px;
+}
+
+button:hover {
+  background: #1d4ed8;
+}
+
+button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
