@@ -1,0 +1,128 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider          = "postgresql"
+  url               = env("DATABASE_URL")
+  shadowDatabaseUrl = env("SHADOW_DATABASE_URL")
+}
+
+// ========================================
+// ENUMS
+// ========================================
+
+enum HttpMethod {
+  GET
+  HEAD
+}
+
+enum MonitorStatus {
+  UP
+  DOWN
+  PENDING
+}
+
+enum CheckStatus {
+  UP
+  DOWN
+}
+
+enum IncidentStatus {
+  OPEN
+  RESOLVED
+}
+
+// ========================================
+// USER MODEL
+// ========================================
+
+model User {
+  id           String @id @default(uuid()) @db.Uuid
+  name         String
+  email        String @unique
+  passwordHash String
+
+  monitors Monitor[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("users")
+}
+
+// ========================================
+// MONITOR MODEL
+// ========================================
+
+model Monitor {
+  id     String @id @default(uuid()) @db.Uuid
+  userId String @db.Uuid
+
+  name   String
+  url    String
+  method HttpMethod @default(GET)
+
+  interval       Int @default(60)
+  timeout        Int @default(5000)
+  expectedStatus Int @default(200)
+
+  status   MonitorStatus @default(PENDING)
+  isActive Boolean       @default(true)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  checks    MonitorCheck[]
+  incidents Incident[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+  @@index([isActive])
+  @@map("monitors")
+}
+
+// ========================================
+// MONITOR CHECK MODEL
+// ========================================
+
+model MonitorCheck {
+  id        String @id @default(uuid()) @db.Uuid
+  monitorId String @db.Uuid
+
+  status       CheckStatus
+  statusCode   Int?
+  responseTime Int?
+  errorMessage String?
+
+  monitor Monitor @relation(fields: [monitorId], references: [id], onDelete: Cascade)
+
+  checkedAt DateTime @default(now())
+
+  @@index([monitorId, checkedAt])
+  @@map("monitor_checks")
+}
+
+// ========================================
+// INCIDENT MODEL
+// ========================================
+
+model Incident {
+  id        String @id @default(uuid()) @db.Uuid
+  monitorId String @db.Uuid
+
+  title       String
+  description String?
+
+  status IncidentStatus @default(OPEN)
+
+  startedAt  DateTime  @default(now())
+  resolvedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  monitor Monitor @relation(fields: [monitorId], references: [id], onDelete: Cascade)
+
+  @@index([monitorId, status])
+  @@map("incidents")
+}

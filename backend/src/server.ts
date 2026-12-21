@@ -1,49 +1,42 @@
+import "dotenv/config";
 
-import express from "express";
-import cors from "cors";
-import dotenv from "dotenv";
-
-dotenv.config();
-
-const app = express();
+import app from "./app";
+import prisma from "./config/database";
 
 const PORT = Number(process.env.PORT || 5000);
 
-// allow frontend request
-app.use(
-  cors({
-    origin: "http://127.0.0.1:3000"
-  })
-);
+async function startServer(): Promise<void> {
+  try {
+    await prisma.$connect();
 
-// JSON middleware
-app.use(express.json());
+    console.log("PostgreSQL database connected");
 
-// Root endpoint
-app.get("/", (req, res) => {
-  res.json({
-    message: "Welcome to API Monitoring Platform"
-  });
-});
+    const server = app.listen(
+      PORT,
+      "127.0.0.1",
+      () => {
+        console.log(
+          `Server running on http://127.0.0.1:${PORT}`
+        );
+      }
+    );
 
-//Health check endpoint
-app.get("/api/health", (req, res) => {
-  res.status(200).json({
-    status: "UP",
-    service: "API Monitoring Platform",
-    version: "0.1.0",
-    timestamp: new Date().toISOString()
-  });
-});
+    const shutdown = () => {
+      server.close(async () => {
+        await prisma.$disconnect();
+        process.exit(0);
+      });
+    };
 
-app.use((req, res) => {
-  res.status(404).json({
-    message: "Route not found"
-  });
-});
+    process.once("SIGINT", shutdown);
+    process.once("SIGTERM", shutdown);
+  } catch (error) {
+    console.error("Failed to start server:", error);
 
+    await prisma.$disconnect();
 
-//start the server
-app.listen(PORT, "127.0.0.1", () => {
-  console.log(`Server running on http://localhost:${PORT}`);
-});
+    process.exit(1);
+  }
+}
+
+void startServer();

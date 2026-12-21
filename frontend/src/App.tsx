@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import "./App.css";
+import DatabaseStatus from "./components/DatabaseStatus";
 
 interface HealthResponse {
   status: string;
@@ -90,6 +91,9 @@ function App() {
           {loading ? "Checking..." : "Check Again"}
         </button>
       </section>
+
+      <DatabaseStatus />
+      
     </main>
   );
 }
