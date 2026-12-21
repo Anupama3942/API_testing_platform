@@ -2,10 +2,14 @@ import express from "express";
 import cors from "cors";
 
 import healthRoutes from "./routes/health.routes";
+import authRoutes from "./routes/auth.routes";
 
 const app = express();
 
-// CORS configuration
+app.disable("x-powered-by");
+
+// CORS
+
 app.use(
   cors({
     origin: "http://127.0.0.1:3000",
@@ -13,21 +17,32 @@ app.use(
 );
 
 // JSON middleware
-app.use(express.json());
+
+app.use(
+  express.json({
+    limit: "16kb",
+  })
+);
 
 // Root endpoint
+
 app.get("/", (req, res) => {
   res.status(200).json({
     message: "Welcome to API Monitoring Platform",
   });
 });
 
-// Health routes
+// API routes
+
 app.use("/api/health", healthRoutes);
 
-// Handle invalid routes
+app.use("/api/auth", authRoutes);
+
+// Invalid routes
+
 app.use((req, res) => {
   res.status(404).json({
+    success: false,
     message: "Route not found",
   });
 });

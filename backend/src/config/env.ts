@@ -1,0 +1,28 @@
+import "dotenv/config";
+import { z } from "zod";
+
+const envSchema = z.object({
+  PORT: z.coerce.number().int().min(1).max(65535).default(5000),
+
+  DATABASE_URL: z.string().min(1),
+
+  JWT_SECRET: z.string().min(64),
+
+  JWT_EXPIRES_IN: z.enum(["15m", "30m", "1h"]).default("1h"),
+});
+
+const result = envSchema.safeParse(process.env);
+
+if (!result.success) {
+  console.error(
+    "Invalid environment configuration:",
+    result.error.issues.map((issue) => ({
+      field: issue.path.join("."),
+      message: issue.message,
+    }))
+  );
+
+  process.exit(1);
+}
+
+export const env = result.data;
