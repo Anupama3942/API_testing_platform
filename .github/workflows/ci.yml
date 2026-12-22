@@ -76,15 +76,7 @@ jobs:
           package-manager-cache: false
       - run: npm ci
       - run: npm run build
-      - name: Frontend lint (temporary non-blocking baseline)
-        id: lint
-        continue-on-error: true
-        run: npm run lint
-      - name: Report frontend lint failure
-        if: steps.lint.outcome == 'failure'
-        run: |
-          echo "::warning title=Frontend lint failed::Immediate follow-up required. Fix the frontend lint errors and restore a blocking lint check. See docs/TECHNICAL_DEBT.md."
-          echo "Frontend lint failed. This is a temporary exception; see docs/TECHNICAL_DEBT.md." >> "$GITHUB_STEP_SUMMARY"
+      - run: npm run lint
 
   dependency-audit:
     name: Dependency audit (${{ matrix.package }})

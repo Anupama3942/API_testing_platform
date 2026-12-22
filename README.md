@@ -59,7 +59,7 @@ Open two terminals. Run `npm run dev` from `backend` and `frontend` respectively
 | `backend` | `npm run build` | Compile the API before using `npm start`. |
 | `backend` | `npm test` | Run the integration suite against a migrated, isolated loopback PostgreSQL database. |
 | `frontend` | `npm run build` | Type-check and build the UI. |
-| `frontend` | `npm run lint` | Run ESLint. See the [known failures](docs/TECHNICAL_DEBT.md). |
+| `frontend` | `npm run lint` | Run ESLint. |
 
 The integration suite starts its own loopback server, creates unique test accounts, and removes those fixtures. See the [Day 04 guide](docs/day-04-monitor-management.md) for manual API checks and the [testing strategy](docs/TESTING_STRATEGY.md) for test database setup.
 

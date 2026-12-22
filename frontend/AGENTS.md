@@ -57,4 +57,4 @@ Run npm run build and available lint and test scripts.
 
 Do not claim successful verification unless commands were executed.
 
-The existing hook lint failures in `App.tsx` and `DatabaseStatus.tsx` are tracked in the [technical debt register](../docs/TECHNICAL_DEBT.md). Run lint and report its actual outcome.
+Keep lint blocking in CI and report its actual outcome.
