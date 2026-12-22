@@ -3,6 +3,7 @@ import cors from "cors";
 
 import healthRoutes from "./routes/health.routes";
 import authRoutes from "./routes/auth.routes";
+import monitorRoutes from "./routes/monitor.routes";
 
 const app = express();
 
@@ -15,6 +16,9 @@ app.use(
     origin: "http://127.0.0.1:3000",
   })
 );
+
+// Authenticate monitor requests before parsing their bodies.
+app.use("/api/monitors", monitorRoutes);
 
 // JSON middleware
 
