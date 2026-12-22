@@ -13,12 +13,12 @@ function tokenFixture(expiry: number): string {
   return `fixture.${payload}.not-a-signature`;
 }
 
-function summary(total = 8) {
+function summary(total = 8, firstMonitorName = "Public API") {
   return {
     success: true,
     pagination: { page: 1, limit: 5, total, totalPages: Math.ceil(total / 5) },
     data: total === 0 ? [] : [
-      { id: "monitor-fixture", name: "Public API", method: "GET", status: "PENDING", isActive: true },
+      { id: "monitor-fixture", name: firstMonitorName, method: "GET", status: "PENDING", isActive: true },
       { id: "monitor-2", name: "Documentation", method: "HEAD", status: "UP", isActive: false },
       { id: "monitor-3", name: "Search", method: "GET", status: "DOWN", isActive: true },
       { id: "monitor-4", name: "Gateway", method: "GET", status: "PENDING", isActive: true },
@@ -81,10 +81,17 @@ async function mockApi(page: Page, options: {
   return seen;
 }
 
-async function submitLogin(page: Page) {
-  await page.getByLabel("Email address").fill(profile.email);
-  await page.getByLabel("Password", { exact: true }).fill(secretFixture);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+async function submitLogin(page: Page, passwordValue = secretFixture) {
+  await expect(page).toHaveURL(`${appOrigin}/login`);
+  const panel = page.getByRole("region", { name: "Sign in", exact: true });
+  await expect(panel.getByRole("heading", { name: "Sign in", exact: true })).toBeVisible();
+  const email = panel.getByLabel("Email address", { exact: true });
+  const password = panel.getByLabel("Password", { exact: true });
+  await email.fill(profile.email);
+  await password.fill(passwordValue);
+  await expect(email).toHaveValue(profile.email);
+  await expect.poll(async () => (await password.inputValue()) === passwordValue).toBe(true);
+  await panel.getByRole("button", { name: "Sign in", exact: true }).click();
 }
 
 function deferred() {
@@ -167,7 +174,7 @@ test("validates registration and verifies the profile before displaying the dash
 });
 
 test("preserves auth contracts for duplicate registration and invalid login", async ({ page }) => {
-  await mockApi(page, { handle: async (path, reply) => {
+  const seen = await mockApi(page, { handle: async (path, reply) => {
     if (path !== "/api/auth/login" && path !== "/api/auth/register") return false;
     await reply(path.endsWith("login") ? 401 : 409, { success: false });
     return true;
@@ -177,11 +184,27 @@ test("preserves auth contracts for duplicate registration and invalid login", as
   await page.getByLabel("Email address").fill(profile.email);
   await page.getByLabel("Password", { exact: true }).fill(secretFixture);
   await page.getByRole("button", { name: "Create account" }).click();
-  await expect(page.getByRole("alert")).toContainText("An account already uses this email.");
+  const registerPanel = page.getByRole("region", { name: "Create an account", exact: true });
+  await expect(registerPanel.getByRole("alert").filter({
+    hasText: "An account already uses this email.",
+  })).toBeVisible();
   await page.getByRole("link", { name: "Sign in", exact: true }).click();
-  await submitLogin(page);
-  await expect(page.getByRole("alert")).toHaveText("The email or password is incorrect.");
-  await expect(page.getByLabel("Password", { exact: true })).toHaveValue("");
+  const invalidPassword = "invalid-test-password";
+  const [response] = await Promise.all([
+    page.waitForResponse((response) =>
+      response.url() === `${testApiOrigin}/api/auth/login` && response.request().method() === "POST"),
+    submitLogin(page, invalidPassword),
+  ]);
+  const submitted = response.request().postDataJSON();
+  expect(submitted.email === profile.email && submitted.password === invalidPassword).toBe(true);
+  expect(response.status()).toBe(401);
+  const loginPanel = page.getByRole("region", { name: "Sign in", exact: true });
+  await expect(loginPanel.getByRole("alert").filter({
+    hasText: /^The email or password is incorrect\.$/,
+  })).toBeVisible();
+  await expect(loginPanel.getByLabel("Email address", { exact: true })).toHaveAttribute("aria-invalid", "false");
+  await expect(loginPanel.getByLabel("Password", { exact: true })).toHaveValue("");
+  expect(seen.map(({ path }) => path)).toEqual(["/api/auth/register", "/api/auth/login"]);
 });
 
 test("does not open the dashboard when profile verification fails", async ({ page }) => {
@@ -254,9 +277,14 @@ test("expires an idle session without persisting or refreshing it", async ({ pag
 test("sign-out cancels pending work and an old response cannot end a later session", async ({ page }) => {
   const releaseOld = deferred();
   const oldHandled = deferred();
+  const previousMonitor = "Previous session only";
   let calls = 0;
-  await mockApi(page, { handle: async (path, reply) => {
-    if (!path.startsWith("/api/monitors") || ++calls > 1) return false;
+  const seen = await mockApi(page, { handle: async (path, reply) => {
+    if (!path.startsWith("/api/monitors") || ++calls > 2) return false;
+    if (calls === 1) {
+      await reply(200, summary(8, previousMonitor));
+      return true;
+    }
     await releaseOld.promise;
     try {
       await reply(401, { success: false });
@@ -269,21 +297,46 @@ test("sign-out cancels pending work and an old response cannot end a later sessi
   } });
   await page.goto("/login");
   await submitLogin(page);
-  await expect.poll(() => calls).toBe(1);
+  await expect(page.getByRole("table")).toContainText(previousMonitor);
+  const [pendingMonitor] = await Promise.all([
+    page.waitForRequest((request) => request.method() === "GET" &&
+      request.url() === `${testApiOrigin}/api/monitors?page=1&limit=5`),
+    page.getByRole("button", { name: "Refresh monitors" }).click(),
+  ]);
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page).toHaveURL(/\/login$/);
   await expect(page.getByRole("table")).toHaveCount(0);
+  await expect.poll(() => pendingMonitor.failure()?.errorText).toBe("net::ERR_ABORTED");
+
   await submitLogin(page);
-  await expect(page.getByRole("table")).toBeVisible();
+  await expect(page.getByRole("table")).toContainText("Public API");
   releaseOld.release();
   await oldHandled.promise;
   await expect(page).toHaveURL(/\/dashboard$/);
   await expect(page.getByRole("table")).toContainText("Public API");
-  await page.evaluate(() => { window.location.hash = "account"; });
+  await expect(page.getByText(previousMonitor, { exact: true })).toHaveCount(0);
+
+  const historyLength = await page.evaluate(() => history.length);
+  const menu = page.getByRole("button", { name: "Open navigation", exact: true });
+  if (await menu.isVisible()) await menu.click();
+  await page.getByRole("navigation", { name: "Dashboard sections" })
+    .getByRole("link", { name: "Account", exact: true }).click();
+  await expect(page).toHaveURL(`${appOrigin}/dashboard#account`);
+  expect(await page.evaluate(() => history.length)).toBe(historyLength + 1);
+
   await page.getByRole("button", { name: "Sign out" }).click();
-  await expect(page).toHaveURL(/\/login$/);
-  await page.goBack();
-  await expect(page).toHaveURL(/\/login$/);
+  await expect(page).toHaveURL(`${appOrigin}/login`);
+  const requestsAfterLogout = seen.length;
+  await Promise.all([
+    page.waitForURL(`${appOrigin}/dashboard`, { waitUntil: "commit" }),
+    page.goBack({ waitUntil: "commit" }),
+  ]);
+  await expect(page).toHaveURL(`${appOrigin}/login`);
+  await expect(page.getByRole("heading", { name: "Sign in", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Overview", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("table")).toHaveCount(0);
+  await expect(page.getByText(profile.email, { exact: true })).toHaveCount(0);
+  expect(seen.slice(requestsAfterLogout).some(({ authenticated }) => authenticated)).toBe(false);
 });
 
 test("keeps focus visible, component contrast readable and the layout within the viewport", async ({ page }) => {
