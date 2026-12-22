@@ -28,7 +28,7 @@ The current baseline includes the health UI and APIs, Prisma/PostgreSQL, account
 - Express
 - TypeScript
 - PostgreSQL
-- Prisma ORM 6.19.0
+- Prisma ORM 6.19.3
 - Zod
 - JWT
 - bcryptjs
@@ -104,7 +104,7 @@ Request approval before:
 - Review staged changes before committing.
 - Never force-push without explicit approval.
 - Never overwrite unrelated user changes.
-- Keep generated output, dependency installs, and real environment files out of new changes. The existing tracked backend dependencies are scheduled for separate cleanup.
+- Keep generated output, dependency installs, and real environment files out of Git.
 - Obtain the owner's approval before selecting a repository license.
 
 ## 9. Testing Rules
