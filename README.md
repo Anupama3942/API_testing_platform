@@ -4,9 +4,9 @@ A personal university MVP for managing and, in later milestones, monitoring API 
 
 ## Current status
 
-Days 01–04 are implemented on the `feature/monitor-management` baseline (`431a90c`). The frontend displays API and database health. The backend provides health, registration, login, authenticated profile, and owner-scoped Monitor CRUD with search, filters, and pagination. Implementation status and verification results are recorded separately. See the [roadmap](docs/DEVELOPMENT_ROADMAP.md) and [testing strategy](docs/TESTING_STRATEGY.md).
+Days 01–05 are implemented. The frontend provides registration, sign-in, and a protected overview with account details, recent monitors, and platform and database health. The backend provides health, authentication, and owner-scoped Monitor CRUD with search, filters, and pagination. See the [Day 05 guide](docs/day-05-dashboard-auth-ui.md), [roadmap](docs/DEVELOPMENT_ROADMAP.md), and [testing strategy](docs/TESTING_STRATEGY.md).
 
-The dashboard, authentication UI, monitor screens, scheduled monitoring, uptime analytics, history, incidents, and notifications are planned. This is a local MVP.
+Monitor creation, editing, and deletion screens, scheduled monitoring, uptime analytics, history, incidents, and notifications are planned. This is a local MVP.
 
 ## Stack and architecture
 
@@ -26,6 +26,9 @@ Pop-Location
 
 Push-Location frontend
 npm ci
+if (-not (Test-Path -LiteralPath '.env.local')) {
+    Copy-Item -LiteralPath '.env.example' -Destination '.env.local'
+}
 Pop-Location
 ```
 
@@ -38,7 +41,7 @@ Fill in the local values in `backend/.env`. Use local databases and a unique, ra
 | `SHADOW_DATABASE_URL` | Connection to a separate database for Prisma development migration checks. |
 | `JWT_SECRET` | Server-only signing secret. |
 | `JWT_EXPIRES_IN` | Access token lifetime. Supported values are `15m`, `30m`, and `1h`. |
-| `VITE_API_BASE_URL` | Public frontend setting reserved for future API configuration. It has no effect on the current health UI. |
+| `VITE_API_BASE_URL` | Public API origin in `frontend/.env.local`. The example points to `http://127.0.0.1:5000`. Restart Vite or rebuild to apply changes. |
 
 Create the local application and shadow databases in PostgreSQL. Apply the checked-in migration to the intended application database.
 
@@ -52,12 +55,15 @@ Pop-Location
 
 Open two terminals. Run `npm run dev` from `backend` and `frontend` respectively. Open `http://127.0.0.1:3000` in the browser. The API defaults to `http://127.0.0.1:5000`, and the CORS policy expects the frontend origin above.
 
+Register or sign in to open the overview. Refreshing the page requires signing in again because the frontend keeps access tokens in memory only.
+
 | Location | Command | Purpose |
 | --- | --- | --- |
 | `backend` | `npm run build` | Run `npx prisma generate` after installing dependencies, then build the API before using `npm start`. |
 | `backend` | `npm test` | Run the integration suite against a migrated, isolated loopback PostgreSQL database. |
 | `frontend` | `npm run build` | Type-check and build the UI. |
 | `frontend` | `npm run lint` | Run ESLint. |
+| `frontend` | `npm test` | Run the Chromium browser suite after `npx playwright install --only-shell chromium`. |
 
 The integration suite starts its own loopback server, creates unique test accounts, and removes those fixtures. See the [Day 04 guide](docs/day-04-monitor-management.md) for manual API checks and the [testing strategy](docs/TESTING_STRATEGY.md) for test database setup.
 

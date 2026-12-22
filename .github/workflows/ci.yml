@@ -60,7 +60,7 @@ jobs:
       - run: npm test
 
   frontend:
-    name: Frontend build and lint
+    name: Frontend build, lint, and browser tests
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -77,6 +77,8 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm run lint
+      - run: npx playwright install --with-deps --only-shell chromium
+      - run: npm test
 
   dependency-audit:
     name: Dependency audit (${{ matrix.package }})

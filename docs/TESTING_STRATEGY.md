@@ -5,7 +5,7 @@ Implementation status is maintained in the [roadmap](DEVELOPMENT_ROADMAP.md). A 
 ## Current coverage
 
 - **Backend:** `npm test` runs the checked-in HTTP integration suite using `tsx` and Node's test runner against local PostgreSQL. It covers registration and login, rejected JWT claims, deleted-account requests, account lookup failures and profile lookup reuse, cache headers, health probes, input validation, owner isolation, filtering and pagination, status transitions, concurrent edits, and deletion cascades.
-- **Frontend:** `npm run build` type-checks and bundles the app, and `npm run lint` runs ESLint. There is currently no frontend test script.
+- **Frontend:** `npm run build` and `npm run lint` check the frontend. `npm test` runs Playwright on desktop and 320 px viewports with isolated API responses. Coverage includes routing, form validation, session boundaries, protected `401`, independent dashboard states, and component contrast.
 - **Database:** `npx prisma generate` produces the client, `npx prisma validate` checks the schema, and `npx prisma migrate deploy` applies committed migrations to the explicitly configured database.
 
 ## Local integration run
@@ -23,6 +23,8 @@ Pop-Location
 Push-Location frontend
 npm run build
 npm run lint
+npx playwright install --only-shell chromium
+npm test
 Pop-Location
 ```
 
@@ -30,7 +32,13 @@ The integration suite listens on an ephemeral loopback port and creates isolated
 
 ## GitHub Actions
 
-The [workflow](../.github/workflows/ci.yml) uses Node 22 and lockfile installs. The backend job explicitly generates Prisma Client and validates the schema before the build and integration tests. It applies the committed migration to a fresh PostgreSQL 18 service. The frontend job fails if its lint step fails. Separate dependency audit jobs block on high or critical advisories and report command errors. The workflow requires a GitHub-hosted run before any hosted result can be reported.
+The [workflow](../.github/workflows/ci.yml) uses Node 22 and lockfile installs. The backend job explicitly generates Prisma Client and validates the schema before the build and integration tests. It applies the committed migration to a fresh PostgreSQL 18 service. The frontend job runs the build, lint, and Chromium browser tests. Separate dependency audit jobs block on high or critical advisories and report command errors. The workflow requires a GitHub-hosted run before any hosted result can be reported.
+
+## Day 05 verification record
+
+- The frontend lockfile install, TypeScript build, and lint passed locally. Full and production-only frontend audit runs reported zero vulnerabilities.
+- Playwright passed 18 checks against the production bundle in Chrome on Windows, including reflow at 320 px and contrast from rendered styles. The browser suite uses API fixtures.
+- The existing migration and all 19 backend integration tests passed on a fresh, loopback-only PostgreSQL database. The live browser-to-backend check and GitHub-hosted workflow are pending.
 
 ## Foundation verification record
 

@@ -1,53 +1,18 @@
-import { useHealthCheck } from "../hooks/useHealthCheck";
-
-interface DatabaseHealth {
-  status: string;
-  database: string;
-  connection: string;
-  responseTime?: number;
-  unit?: string;
-}
+import { api } from "../api/client";
+import { useRequest } from "../hooks/useRequest";
+import HealthCard from "./HealthCard";
 
 export default function DatabaseStatus() {
-  const { state, retry } = useHealthCheck<DatabaseHealth>(
-    "http://127.0.0.1:5000/api/health/database"
-  );
-  const loading = state.status === "loading";
-  const health = state.status === "success" ? state.data : null;
-
-  return (
-    <section className="status-card">
-      <h2>Database Health Check</h2>
-
-      {loading ? (
-        <p>Checking database...</p>
-      ) : health ? (
-        <>
-          <p className="online">
-            ● Database: {health.status}
-          </p>
-
-          <p>Engine: {health.database}</p>
-
-          <p>Connection: {health.connection}</p>
-
-          <p>
-            Response Time: {health.responseTime}{" "}
-            {health.unit}
-          </p>
-        </>
-      ) : (
-        <p className="offline">
-          Database health check unavailable
-        </p>
-      )}
-
-      <button
-        onClick={retry}
-        disabled={loading}
-      >
-        {loading ? "Checking..." : "Check Database"}
-      </button>
-    </section>
-  );
+  const { state, retry } = useRequest(api.databaseHealth);
+  if (state.status === "success") {
+    return (
+      <HealthCard title="Database connection" icon="database" retry={retry}
+        state={state.data.status === "UP" ? "available" : "unavailable"}
+        description={state.data.status === "UP"
+          ? `Database probe time: ${state.data.responseTime} ms`
+          : "PostgreSQL is disconnected."} />
+    );
+  }
+  return <HealthCard title="Database connection" icon="database" retry={retry}
+    state={state.status} description="Could not check the database connection." />;
 }

@@ -1,6 +1,6 @@
 # Development roadmap
 
-Status reflects the `feature/monitor-management` baseline at `431a90c`. “Implemented” describes repository behavior. It does not certify a build, a test run, or deployment readiness.
+“Implemented” describes repository behavior. Verification evidence is recorded separately in the [testing strategy](TESTING_STRATEGY.md).
 
 | Day | Milestone | Status and evidence |
 | --- | --- | --- |
@@ -8,7 +8,7 @@ Status reflects the `feature/monitor-management` baseline at `431a90c`. “Imple
 | 02 | Database design and Prisma | Implemented. PostgreSQL models, Prisma client integration, and initial migration exist. |
 | 03 | User authentication | Implemented. Registration, JWT login, and protected profile exist. |
 | 04 | Monitor Management CRUD | Implemented. Five owner-scoped routes and a local integration suite exist. |
-| 05 | Dashboard and Authentication UI | Planned |
+| 05 | Dashboard and Authentication UI | Implemented. Registration, sign-in, a protected overview, and a not-found route. See the [Day 05 guide](day-05-dashboard-auth-ui.md). |
 | 06 | Monitor Management Frontend | Planned |
 | 07 | Automatic Monitoring Engine | Planned |
 | 08 | Uptime and Response Time Analytics | Planned |

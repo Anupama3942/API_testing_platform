@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added light-theme registration, sign-in, protected overview, and not-found screens. The overview reads real account, monitor, and health data. Access tokens remain in memory.
+
 - Repository foundation with project documentation, agent guidance, and CI configuration. GitHub-hosted verification is pending a workflow run.
 - Scoped Vite DevTools to the development server so production builds produce artifacts and exit.
 - Pinned Prisma CLI and Client to 6.19.3 and scoped Effect and DeepmergeTS security overrides to Prisma’s configuration package. See [ADR 0002](docs/adr/0002-prisma-dependency-security-remediation.md).
