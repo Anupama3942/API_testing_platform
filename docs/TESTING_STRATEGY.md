@@ -4,7 +4,7 @@ Implementation status is maintained in the [roadmap](DEVELOPMENT_ROADMAP.md). A 
 
 ## Current coverage
 
-- **Backend:** `npm test` runs the checked-in HTTP integration suite using `tsx` and Node's test runner against local PostgreSQL. It covers authentication and health smoke checks, input validation, owner isolation, filtering and pagination, status transitions, concurrent edits, and deletion cascades.
+- **Backend:** `npm test` runs the checked-in HTTP integration suite using `tsx` and Node's test runner against local PostgreSQL. It covers registration and login, rejected JWT claims, deleted-account requests, account lookup failures and profile lookup reuse, cache headers, health probes, input validation, owner isolation, filtering and pagination, status transitions, concurrent edits, and deletion cascades.
 - **Frontend:** `npm run build` type-checks and bundles the app, and `npm run lint` runs ESLint. There is currently no frontend test script.
 - **Database:** `npx prisma generate` produces the client, `npx prisma validate` checks the schema, and `npx prisma migrate deploy` applies committed migrations to the explicitly configured database.
 
@@ -26,7 +26,7 @@ npm run lint
 Pop-Location
 ```
 
-The integration suite listens on an ephemeral loopback port and creates two unique accounts and their monitor fixtures. It cleans up its own records after the run. No database reset, live endpoint, or third-party API is required. The [Day 04 guide](day-04-monitor-management.md#local-testing) includes a manual Postman checklist.
+The integration suite listens on an ephemeral loopback port and creates isolated fixtures under unique accounts, including an account deleted after login. It cleans up its own records after the run. Serial tests use temporary account-lookup doubles to count calls and simulate database failures, then restore them before later tests. No database reset, live endpoint, or third-party API is required. The [Day 04 guide](day-04-monitor-management.md#local-testing) includes a manual Postman checklist.
 
 ## GitHub Actions
 

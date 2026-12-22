@@ -7,7 +7,7 @@ import {
 } from "../controllers/auth.controller";
 
 import {
-  authenticate,
+  authenticateProfile,
 } from "../middleware/auth.middleware";
 
 import {
@@ -31,7 +31,7 @@ router.post(
 
 router.get(
   "/me",
-  authenticate,
+  authenticateProfile,
   me
 );
 

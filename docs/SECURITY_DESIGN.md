@@ -2,7 +2,7 @@
 
 ## Implemented identity and authorization
 
-Registration normalizes and validates email and uses bcryptjs with cost 12. Password validation caps bcrypt input at 72 UTF-8 bytes. Login returns a time-limited HS256 JWT. The API verifies the algorithm, issuer, audience, expiry, and string subject and uses that subject as the account ID. Supported expiry settings are `15m`, `30m`, and `1h`. Registration is limited to five attempts per hour and login to ten per 15 minutes under the existing IP-based limiters.
+Registration normalizes and validates email and uses bcryptjs with cost 12. Password validation caps bcrypt input at 72 UTF-8 bytes. Login returns a time-limited HS256 JWT. The API verifies the signature, algorithm, issuer, audience, and expiry. It requires a finite expiration claim and a UUID subject. Supported expiry settings are `15m`, `30m`, and `1h`. Registration is limited to five attempts per hour and login to ten per 15 minutes under the existing IP-based limiters.
 
 ```mermaid
 sequenceDiagram
@@ -16,15 +16,30 @@ sequenceDiagram
     API->>API: Verify password and issue expiring JWT
     API-->>Client: Access token and public profile
     Client->>Monitor: Call protected route with Bearer token
-    Monitor->>Monitor: Verify JWT and validate input
-    Monitor->>DB: Query with verified owner ID
-    DB-->>Monitor: Owned result or no match
-    Monitor-->>Client: Response or generic error
+    Monitor->>Monitor: Set no-store and verify JWT claims
+    alt Missing or invalid token
+        Monitor-->>Client: 401
+    else Verified token
+        Monitor->>DB: Look up account by primary key
+        alt Account missing
+            Monitor-->>Client: 401 User account unavailable
+        else Account lookup fails
+            Monitor-->>Client: 500 Internal server error
+        else Account exists
+            Monitor->>DB: Query with verified owner ID
+            DB-->>Monitor: Owned result or no match
+            Monitor-->>Client: Response or generic error
+        end
+    end
 ```
 
-The diagram shows the successful login path. Invalid authentication receives `401`. Resource access uses the verified ID. Monitor row queries include both owner and monitor ID to prevent insecure direct object references (IDOR). Strict schemas reject server-managed fields, and services pass explicit write fields to Prisma. Missing and non-owned monitors are indistinguishable in the API response.
+The guard verifies credentials before doing any account lookup. It adds one indexed read for each valid monitor request and selects only the account ID. For `/api/auth/me` the guard loads the public profile in one read and passes it to the controller. Request-local identity is set only after the account is found, and no cross-request account cache is used. Failed lookups return a generic `500` and log a fixed message. Monitor row queries still use the verified owner and monitor ID to prevent insecure direct object references (IDOR). Strict schemas reject server-managed fields, and missing and non-owned monitors remain indistinguishable in the API response.
 
-Tokens are bearer credentials. The MVP has no refresh or revocation flow. Account removal is handled inconsistently by the profile and monitor endpoints, as described in the [debt register](TECHNICAL_DEBT.md). Browser token storage and expiration UX require review before frontend auth lands.
+Tokens are bearer credentials. Account deletion blocks future protected requests when the account lookup observes the deletion. A request that has already passed the guard can continue; ownership checks and database constraints still apply, and concurrent deletion can change its outcome. The MVP has no refresh flow or way to revoke an individual token for an existing account. Browser token storage and expiration UX require review before frontend auth lands.
+
+## Sensitive response caching
+
+The API sets `Cache-Control: no-store` on the auth and monitor route scopes before CORS, parsing, rate limiting, or authentication can send a response. This includes login tokens, account and monitor data, and error or empty responses. Public health routes keep their existing cache behavior. `no-store` instructs compliant HTTP caches to avoid storing the exchange. It cannot erase copies already stored or control application-managed storage, logs, or noncompliant intermediaries. See [RFC 9111](https://www.rfc-editor.org/rfc/rfc9111.html#section-5.2.2.5).
 
 ## Outbound monitoring
 

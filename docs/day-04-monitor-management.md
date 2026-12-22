@@ -6,6 +6,8 @@ Authenticated users can create, list, retrieve, edit, enable, disable, and delet
 
 Send the access token returned by `POST /api/auth/login` as `Authorization: Bearer {{accessToken}}`. Send JSON with `Content-Type: application/json` for `POST` and `PATCH`. Paths below are relative to the backend, which defaults to `http://127.0.0.1:5000`.
 
+Monitor responses include `Cache-Control: no-store`, including errors and empty deletion responses.
+
 | Method | Path | Success | Behavior |
 | --- | --- | --- | --- |
 | `POST` | `/api/monitors` | `201` | Create a monitor for the caller with status `PENDING`. |
@@ -85,7 +87,7 @@ The `200` response includes `message: "Monitor updated"` and the full updated mo
 }
 ```
 
-`400` responses for validation failures include `errors` with `field` and `message` entries. Malformed JSON returns a generic `400` response. Missing or invalid authentication returns `401`. Unexpected errors return a generic `500` response.
+`400` responses for validation failures include `errors` with `field` and `message` entries. Malformed JSON returns a generic `400` response. Missing or invalid authentication returns `401`, as does a verified token for an unavailable account. Failed account lookups and other unexpected errors return a generic `500` response.
 
 ## Validation
 
@@ -116,7 +118,7 @@ List filters combine with AND. An empty search has no effect. Supply each parame
 ```mermaid
 flowchart LR
     Client --> Router[Monitor routes]
-    Router --> Auth[Existing JWT middleware]
+    Router --> Auth[JWT and account verification middleware]
     Auth --> Controller[Monitor controller]
     Controller --> Zod[Monitor validators]
     Controller --> Service[Monitor service]
@@ -134,26 +136,33 @@ sequenceDiagram
     participant Service
     participant DB as Prisma / PostgreSQL
     Client->>Route: POST /api/monitors
-    Route->>Auth: Verify Bearer token
+    Route->>Auth: Verify Bearer token and claims
     alt Invalid or missing token
         Auth-->>Client: 401
     else Verified token
-        Auth->>Route: Set res.locals.userId
-        Route->>Controller: Parse JSON and pass authenticated context
-        Controller->>Validator: Validate monitor body
-        alt Invalid monitor configuration
-            Controller-->>Client: 400
-        else Valid configuration
-            Controller->>Service: Create with verified userId and validated fields
-            Service->>DB: Insert monitor with status PENDING
-            DB-->>Service: Created record
-            Service-->>Controller: Created monitor
-            Controller-->>Client: 201 Created
+        Auth->>DB: Look up account ID
+        alt Missing account
+            Auth-->>Client: 401 User account unavailable
+        else Database failure
+            Auth-->>Client: 500 Internal server error
+        else Account exists
+            Auth->>Route: Set res.locals.userId
+            Route->>Controller: Parse JSON and pass authenticated context
+            Controller->>Validator: Validate monitor body
+            alt Invalid monitor configuration
+                Controller-->>Client: 400
+            else Valid configuration
+                Controller->>Service: Create with verified userId and validated fields
+                Service->>DB: Insert monitor with status PENDING
+                DB-->>Service: Created record
+                Service-->>Controller: Created monitor
+                Controller-->>Client: 201 Created
+            end
         end
     end
 ```
 
-The existing auth middleware exposes the verified token subject through `res.locals.userId`. The service takes ownership from that value. List and count use the same owner and filter conditions in one database snapshot. Single-record reads, updates, and deletes include both the monitor and owner IDs in their Prisma predicates. `PATCH` compares and updates within a serializable transaction and retries bounded write conflicts. The checked fields and the resulting status change commit together.
+The auth middleware performs one indexed account lookup after token validation and exposes the confirmed account ID through `res.locals.userId`. The service takes ownership from that value. List and count use the same owner and filter conditions in one database snapshot. Single-record reads, updates, and deletes include both the monitor and owner IDs in their Prisma predicates. `PATCH` compares and updates within a serializable transaction and retries bounded write conflicts. An account can still be deleted after the guard succeeds, so the database ownership and integrity rules remain in force for in-flight requests.
 
 ## Security limits
 

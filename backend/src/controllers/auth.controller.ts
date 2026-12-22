@@ -11,8 +11,8 @@ import {
 import {
   registerUser,
   loginUser,
-  getUserProfile,
   AuthError,
+  type PublicUser,
 } from "../services/auth.service";
 
 function handleError(
@@ -114,13 +114,13 @@ export async function login(
 
 // GET /api/auth/me
 
-export async function me(
-  req: Request,
-  res: Response
-): Promise<void> {
-  const userId = res.locals.userId;
+export function me(
+  _req: Request,
+  res: Response<unknown, { account?: PublicUser }>
+): void {
+  const user = res.locals.account;
 
-  if (typeof userId !== "string") {
+  if (!user) {
     res.status(401).json({
       success: false,
       message: "Authentication required",
@@ -129,17 +129,5 @@ export async function me(
     return;
   }
 
-  try {
-    const user = await getUserProfile(
-      userId
-    );
-
-    res.status(200).json({
-      success: true,
-      data: user,
-    });
-
-  } catch (error) {
-    handleError(error, res);
-  }
+  res.status(200).json({ success: true, data: user });
 }

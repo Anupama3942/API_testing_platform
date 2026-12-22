@@ -4,15 +4,12 @@ import type {
   NextFunction,
 } from "express";
 
+import { accountLookup } from "../services/auth.service";
 import {
   verifyAccessToken,
 } from "../utils/jwt";
 
-export function authenticate(
-  req: Request,
-  res: Response,
-  next: NextFunction
-): void {
+function readVerifiedUserId(req: Request, res: Response): string | undefined {
   const authorization = req.headers.authorization;
 
   if (!authorization) {
@@ -40,12 +37,7 @@ export function authenticate(
   }
 
   try {
-    const userId = verifyAccessToken(parts[1]);
-
-    res.locals.userId = userId;
-
-    next();
-
+    return verifyAccessToken(parts[1]);
   } catch {
     res.status(401).json({
       success: false,
@@ -53,3 +45,37 @@ export function authenticate(
     });
   }
 }
+
+function requireAccount<Account extends { id: string }>(
+  findAccount: (userId: string) => PromiseLike<Account | null>
+) {
+  return async function checkAccount(
+    req: Request,
+    res: Response<unknown, { userId: string; account: Account }>,
+    next: NextFunction
+  ): Promise<void> {
+    const userId = readVerifiedUserId(req, res);
+    if (!userId) return;
+
+    let account: Account | null;
+    try {
+      account = await findAccount(userId);
+    } catch {
+      console.error("Authenticated account lookup failed");
+      res.status(500).json({ success: false, message: "Internal server error" });
+      return;
+    }
+
+    if (!account) {
+      res.status(401).json({ success: false, message: "User account unavailable" });
+      return;
+    }
+
+    res.locals.userId = account.id;
+    res.locals.account = account;
+    next();
+  };
+}
+
+export const authenticate = requireAccount((userId) => accountLookup.findId(userId));
+export const authenticateProfile = requireAccount((userId) => accountLookup.findProfile(userId));

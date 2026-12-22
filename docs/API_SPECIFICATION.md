@@ -18,7 +18,9 @@ The local base URL is `http://127.0.0.1:5000`. Send JSON with `Content-Type: app
 | `PATCH /api/monitors/:id` | Bearer | `200` returns the updated owned monitor. A changed URL, method, timeout, or expected status resets status to `PENDING`. |
 | `DELETE /api/monitors/:id` | Bearer | `204` with an empty body after deleting the owned monitor and its dependent history and incidents. |
 
-Auth and Monitor Management use a `success` envelope with `message` and `data` where applicable. Invalid monitor body, path, or list input returns `400`. Missing or invalid authentication returns `401`. Missing and non-owned monitor IDs return the same `404`. Unexpected monitor errors return a generic `500`. Consult the [Day 04 guide](day-04-monitor-management.md) for writable fields, validation limits, filters, and examples.
+Auth and Monitor Management use a `success` envelope with `message` and `data` where applicable. Invalid monitor body, path, or list input returns `400`. Missing or invalid authentication returns `401`. A verified token whose account is absent receives `401 User account unavailable` on any protected route. An account lookup failure returns a generic `500 Internal server error`. Missing and non-owned monitor IDs return the same `404`. Consult the [Day 04 guide](day-04-monitor-management.md) for writable fields, validation limits, filters, and examples.
+
+The `/api/auth` and `/api/monitors` scopes send `Cache-Control: no-store`, including token responses, validation and rate-limit errors, and monitor deletion's empty `204`. Public health behavior is unchanged.
 
 ## Planned API surface
 

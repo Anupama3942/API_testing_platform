@@ -1,15 +1,20 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import type { Server } from "node:http";
 import { after, before, test } from "node:test";
+import jwt from "jsonwebtoken";
 
 import app from "../src/app";
 import prisma from "../src/config/database";
+import { env } from "../src/config/env";
+import { accountLookup } from "../src/services/auth.service";
 
 const runId = randomUUID();
 const ownerEmail = `monitor-owner-${runId}@example.test`;
 const otherEmail = `monitor-other-${runId}@example.test`;
+const registrationEmail = `monitor-registration-${runId}@example.test`;
+const deletedEmail = `monitor-deleted-${runId}@example.test`;
 const password = randomUUID();
 const endpoint = "/api/monitors";
 const localMonitorUrl = "http://127.0.0.1:5000/api/health";
@@ -30,7 +35,21 @@ function request(path: string, init?: RequestInit) {
   return fetch(`${origin}${path}`, { signal: AbortSignal.timeout(10000), ...init });
 }
 
-function monitorRequest(path = "", options: {
+function assertNoStore(response: Response): void {
+  assert.equal(response.headers.get("cache-control"), "no-store");
+}
+
+async function expectError(response: Response, status: number, message: string) {
+  assert.equal(response.status, status);
+  assertNoStore(response);
+  assert.deepEqual(await response.json(), { success: false, message });
+}
+
+function profileRequest(token: string) {
+  return request("/api/auth/me", { headers: { Authorization: `Bearer ${token}` } });
+}
+
+async function monitorRequest(path = "", options: {
   method?: string;
   token?: string;
   body?: Record<string, unknown>;
@@ -39,11 +58,13 @@ function monitorRequest(path = "", options: {
   const headers = new Headers();
   if (token !== undefined) headers.set("Authorization", `Bearer ${token}`);
   if (body !== undefined) headers.set("Content-Type", "application/json");
-  return request(`${endpoint}${path}`, {
+  const response = await request(`${endpoint}${path}`, {
     method,
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
   });
+  assertNoStore(response);
+  return response;
 }
 
 async function registerAndLogin(email: string): Promise<Account> {
@@ -52,15 +73,20 @@ async function registerAndLogin(email: string): Promise<Account> {
     method: "POST", headers, body: JSON.stringify({ name: "Monitor Test", email, password }),
   });
   assert.equal(registration.status, 201);
+  assertNoStore(registration);
   const { data: user } = await registration.json();
   assert.equal(typeof user.id, "string");
+  assert.deepEqual(Object.keys(user).sort(), ["createdAt", "email", "id", "name"]);
 
   const login = await request("/api/auth/login", {
     method: "POST", headers, body: JSON.stringify({ email, password }),
   });
   assert.equal(login.status, 200);
+  assertNoStore(login);
   const { data } = await login.json();
   assert.equal(typeof data.accessToken, "string");
+  assert.equal(data.tokenType, "Bearer");
+  assert.deepEqual(data.user, user);
   return { id: user.id, token: data.accessToken };
 }
 
@@ -124,7 +150,9 @@ after(async () => {
   } finally {
     try {
       if (cleanupFixtures) {
-        await fixture(() => prisma.user.deleteMany({ where: { email: { in: [ownerEmail, otherEmail] } } }));
+        await fixture(() => prisma.user.deleteMany({
+          where: { email: { in: [ownerEmail, otherEmail, registrationEmail, deletedEmail] } },
+        }));
       }
     } finally {
       await prisma.$disconnect();
@@ -133,10 +161,135 @@ after(async () => {
 });
 
 test("existing health, database health and JWT profile routes respond", async () => {
-  for (const path of ["/api/health", "/api/health/database", "/api/auth/me"]) {
-    const response = await request(path, { headers: { Authorization: `Bearer ${owner.token}` } });
+  for (const path of ["/api/health", "/api/health/database"]) {
+    const response = await request(path);
     assert.equal(response.status, 200);
+    assert.equal(response.headers.get("cache-control"), null);
+    assert.equal((await response.json()).status, "UP");
   }
+
+  const profile = await profileRequest(owner.token);
+  assert.equal(profile.status, 200);
+  assertNoStore(profile);
+});
+
+test("registration and login preserve the public user and token response contracts", async () => {
+  const account = await registerAndLogin(registrationEmail);
+  const profile = await profileRequest(account.token);
+  assert.equal(profile.status, 200);
+  assertNoStore(profile);
+  const { data } = await profile.json();
+  assert.equal(data.id, account.id);
+  assert.equal(data.email, registrationEmail);
+  assert.deepEqual(Object.keys(data).sort(), ["createdAt", "email", "id", "name"]);
+});
+
+test("rejects invalid auth headers and claims before either account lookup", async (t) => {
+  const idLookup = t.mock.method(accountLookup, "findId");
+  const profileLookup = t.mock.method(accountLookup, "findProfile");
+  t.after(() => { idLookup.mock.restore(); profileLookup.mock.restore(); });
+
+  const claims = { sub: owner.id, iss: "api-monitoring-platform", aud: "api-monitoring-users" };
+  const exp = Math.floor(Date.now() / 1000) + 60;
+  const signed = (payload: jwt.JwtPayload, secret: jwt.Secret = env.JWT_SECRET) =>
+    jwt.sign(payload, secret, { algorithm: "HS256" });
+  const invalidTokens = [
+    "malformed-token",
+    signed({ ...claims, exp }, randomBytes(48)),
+    signed({ ...claims, exp: exp - 120 }),
+    signed(claims),
+    signed({ ...claims, exp, sub: "invalid-uuid" }),
+    signed({ ...claims, exp, iss: "wrong-issuer" }),
+    signed({ ...claims, exp, aud: "wrong-audience" }),
+  ];
+
+  for (const path of ["/api/auth/me", endpoint]) {
+    await expectError(await request(path), 401, "Authentication required");
+    await expectError(await request(path, { headers: { Authorization: "Basic invalid" } }),
+      401, "Invalid authorization header");
+    for (const token of invalidTokens) {
+      await expectError(await request(path, { headers: { Authorization: `Bearer ${token}` } }),
+        401, "Invalid or expired access token");
+    }
+  }
+  assert.equal(idLookup.mock.callCount(), 0);
+  assert.equal(profileLookup.mock.callCount(), 0);
+});
+
+test("uses only one endpoint-specific account lookup per valid protected request", async (t) => {
+  const idLookup = t.mock.method(accountLookup, "findId");
+  const profileLookup = t.mock.method(accountLookup, "findProfile");
+  t.after(() => { idLookup.mock.restore(); profileLookup.mock.restore(); });
+
+  const profile = await profileRequest(owner.token);
+  assert.equal(profile.status, 200);
+  assertNoStore(profile);
+  assert.equal((await profile.json()).data.id, owner.id);
+  assert.equal(profileLookup.mock.callCount(), 1);
+  assert.equal(idLookup.mock.callCount(), 0);
+
+  const list = await monitorRequest("", { token: owner.token });
+  assert.equal(list.status, 200);
+  assert.equal(idLookup.mock.callCount(), 1);
+  assert.equal(profileLookup.mock.callCount(), 1);
+});
+
+test("rejects the deleted account's previously valid token on the profile and all monitor operations", async () => {
+  const deleted = await registerAndLogin(deletedEmail);
+  const { id } = await fixture(() => prisma.monitor.create({ data: {
+    userId: deleted.id, name: "Deleted account fixture", url: localMonitorUrl,
+  } }));
+  assert.equal((await profileRequest(deleted.token)).status, 200);
+  assert.equal((await monitorRequest(`/${id}`, { token: deleted.token })).status, 200);
+  await fixture(() => prisma.user.delete({ where: { id: deleted.id } }));
+
+  const unavailable = "User account unavailable";
+  await expectError(await profileRequest(deleted.token), 401, unavailable);
+  await expectError(await monitorRequest("", { token: deleted.token }), 401, unavailable);
+  await expectError(await monitorRequest("", {
+    method: "POST", token: deleted.token, body: { name: "Rejected test", url: localMonitorUrl },
+  }), 401, unavailable);
+  await expectError(await monitorRequest(`/${id}`, { token: deleted.token }), 401, unavailable);
+  await expectError(await monitorRequest(`/${id}`, {
+    method: "PATCH", token: deleted.token, body: { isActive: false },
+  }), 401, unavailable);
+  await expectError(await monitorRequest(`/${id}`, { method: "DELETE", token: deleted.token }),
+    401, unavailable);
+});
+
+test("fails closed with sanitized 500s for account lookup failures", async (t) => {
+  const fail = async () => { throw new Error("Fixture-only database diagnostic"); };
+  const idLookup = t.mock.method(accountLookup, "findId", fail);
+  const profileLookup = t.mock.method(accountLookup, "findProfile", fail);
+  try {
+    await expectError(await profileRequest(owner.token), 500, "Internal server error");
+    await expectError(await monitorRequest("", { token: owner.token }), 500, "Internal server error");
+    assert.equal(profileLookup.mock.callCount(), 1);
+    assert.equal(idLookup.mock.callCount(), 1);
+  } finally {
+    idLookup.mock.restore();
+    profileLookup.mock.restore();
+  }
+
+  assert.equal((await profileRequest(owner.token)).status, 200);
+});
+
+test("sets no-store before CORS, authentication JSON parsing and validation", async () => {
+  const preflight = await request("/api/auth/login", {
+    method: "OPTIONS",
+    headers: {
+      Origin: "http://127.0.0.1:3000",
+      "Access-Control-Request-Method": "POST",
+    },
+  });
+  assert.equal(preflight.status, 204);
+  assertNoStore(preflight);
+
+  const headers = { "Content-Type": "application/json" };
+  await expectError(await request("/api/auth/login", { method: "POST", headers, body: "{" }),
+    400, "Invalid request");
+  await expectError(await request("/api/auth/login", { method: "POST", headers, body: "{}" }),
+    400, "Invalid login data");
 });
 
 test("all monitor routes require authentication", async () => {
@@ -186,6 +339,7 @@ test("rejects invalid configurations and malformed JSON", async () => {
     body: "{",
   });
   assert.equal(malformed.status, 400);
+  assertNoStore(malformed);
   assert.deepEqual(await malformed.json(), { success: false, message: "Invalid request" });
 });
 
@@ -323,4 +477,17 @@ test("deletes an owned monitor with 204 and cascades to checks and incidents", a
     prisma.incident.count({ where: { monitorId: id } }),
   ]));
   assert.deepEqual(remaining, [0, 0]);
+});
+
+test("preserves no-store on login rate-limit responses", async () => {
+  const headers = { "Content-Type": "application/json" };
+  for (let attempt = 0; attempt <= 10; attempt++) {
+    const response = await request("/api/auth/login", { method: "POST", headers, body: "{}" });
+    if (response.status === 429) {
+      await expectError(response, 429, "Too many login attempts. Try again later.");
+      return;
+    }
+    await expectError(response, 400, "Invalid login data");
+  }
+  assert.fail("Login did not reach its configured rate limit");
 });

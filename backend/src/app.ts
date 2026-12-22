@@ -1,4 +1,5 @@
 import express from "express";
+import type { ErrorRequestHandler } from "express";
 import cors from "cors";
 
 import healthRoutes from "./routes/health.routes";
@@ -8,6 +9,11 @@ import monitorRoutes from "./routes/monitor.routes";
 const app = express();
 
 app.disable("x-powered-by");
+
+app.use(["/api/auth", "/api/monitors"], (_req, res, next) => {
+  res.set("Cache-Control", "no-store");
+  next();
+});
 
 // CORS
 
@@ -27,6 +33,21 @@ app.use(
     limit: "16kb",
   })
 );
+
+const handleAuthBodyError: ErrorRequestHandler = (error: unknown, _req, res, _next) => {
+  if (
+    error instanceof Error && "status" in error && typeof error.status === "number" &&
+    error.status >= 400 && error.status < 500
+  ) {
+    res.status(error.status).json({ success: false, message: "Invalid request" });
+    return;
+  }
+
+  console.error("Authentication request parsing failed");
+  res.status(500).json({ success: false, message: "Internal server error" });
+};
+
+app.use("/api/auth", handleAuthBodyError);
 
 // Root endpoint
 

@@ -18,8 +18,9 @@ The UI currently calls the two health APIs. Register, login, profile, and monito
 ```mermaid
 flowchart TD
     App["Express application"] --> Router["Feature routers"]
-    Router --> Middleware["JWT auth or rate limit where applicable"]
+    Router --> Middleware["JWT verification and account guard, or rate limit"]
     Middleware --> Controller["HTTP controllers"]
+    Middleware -->|Indexed account lookup on protected routes| Service
     Controller --> Schema["Zod request schemas"]
     Controller --> Service["Auth and monitor services"]
     Service --> Client["Shared Prisma client"]
@@ -28,6 +29,8 @@ flowchart TD
 ```
 
 Routes wire middleware to handlers. Controllers validate HTTP inputs and shape responses. Services own typed business and persistence operations. The database health handler uses the shared client directly for a small connectivity probe. The JavaScript build goes to `backend/dist` and must be generated before `npm start`.
+
+The application sets `Cache-Control: no-store` for auth and monitor routes before middleware can send a response. Protected routes verify the token before looking up the account. The guard provides the current account ID for monitor operations and passes an already selected public profile to `/api/auth/me`, which keeps the profile path to one account query. See the [security design](SECURITY_DESIGN.md#implemented-identity-and-authorization) for failure handling and limits.
 
 ## Implemented Monitor Management use cases
 
@@ -38,7 +41,7 @@ flowchart LR
     Owner --> Read["Read owned monitor"]
     Owner --> Edit["Edit, enable or disable"]
     Owner --> Delete["Delete monitor and dependent history"]
-    Create --> Policy["Derive owner from verified JWT"]
+    Create --> Policy["Verify JWT and current account before applying owner scope"]
     List --> Policy
     Read --> Policy
     Edit --> Policy
