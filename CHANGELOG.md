@@ -1,0 +1,13 @@
+# Changelog
+
+## Unreleased
+
+- Repository foundation with project documentation, agent guidance, and CI configuration. GitHub-hosted verification is pending a workflow run.
+- Scoped Vite DevTools to the development server so production builds produce artifacts and exit.
+
+## University MVP baseline — Days 01–04
+
+- Day 01 introduced project setup and the health API and frontend health view.
+- Day 02 added the PostgreSQL schema and initial Prisma migration.
+- Day 03 added registration, login, JWT authentication, and the authenticated profile endpoint.
+- Day 04 added authenticated, owner-scoped monitor creation, listing, retrieval, updates, and deletion. The backend integration suite covers these operations against local PostgreSQL. See the [Day 04 guide](docs/day-04-monitor-management.md).

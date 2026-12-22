@@ -12,6 +12,8 @@
 
 Build a secure, maintainable API monitoring platform that allows authenticated users to configure authorized API endpoints, monitor availability, analyze response times, manage incidents and receive notifications.
 
+The current baseline includes the health UI and APIs, Prisma/PostgreSQL, account authentication, and Day 04 Monitor CRUD. Use the [roadmap](docs/DEVELOPMENT_ROADMAP.md) for planned work and the [testing strategy](docs/TESTING_STRATEGY.md) for verification. Record implementation and test results independently.
+
 ## 3. Technology Stack
 
 ### Frontend
@@ -102,6 +104,8 @@ Request approval before:
 - Review staged changes before committing.
 - Never force-push without explicit approval.
 - Never overwrite unrelated user changes.
+- Keep generated output, dependency installs, and real environment files out of new changes. The existing tracked backend dependencies are scheduled for separate cleanup.
+- Obtain the owner's approval before selecting a repository license.
 
 ## 9. Testing Rules
 
@@ -116,6 +120,8 @@ Request approval before:
 Update relevant files under docs/ when architecture, requirements, API contracts or security behavior changes.
 
 Use Mermaid diagrams where appropriate.
+
+Use the [README](README.md) for setup, [CONTRIBUTING](CONTRIBUTING.md) for review workflow, and [SECURITY](SECURITY.md) for private reporting. Preserve existing ADRs and link to the relevant contract or design instead of repeating it.
 
 ## 11. Definition of Done
 

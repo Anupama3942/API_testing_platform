@@ -1,5 +1,7 @@
 # Backend Development Instructions
 
+Apply the [root instructions](../AGENTS.md) and keep backend code compatible with TypeScript strict mode.
+
 ## Architecture
 
 Follow the existing layered architecture:
@@ -32,6 +34,8 @@ Routes → Middleware → Controllers → Validators → Services → Prisma →
 - Enforce resource ownership in database queries.
 - Never return password hashes or secrets.
 - Reject unauthorized access.
+- Match the resource ID and verified owner ID in the database predicate for reads, writes, and deletes. Return the same `404` for a missing resource and one owned by another account.
+- Use strict Zod schemas and allowlisted fields for writes. Keep IDs, ownership, derived status, and timestamps server-managed.
 
 ## Database Standards
 
@@ -59,9 +63,10 @@ Test successful operations, invalid input, missing authentication, resource owne
 
 Run applicable commands:
 
-- npm run build
-- npx prisma validate
-- npx prisma migrate status
+- `npm run build`
+- `npx prisma validate`
+- `npx prisma migrate status` against the intended local database when relevant
+- `npm test` against a migrated, isolated local PostgreSQL database
 
 Run configured lint and test scripts when available.
 

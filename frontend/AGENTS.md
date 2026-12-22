@@ -1,5 +1,7 @@
 # Frontend Development Instructions
 
+Apply the [root instructions](../AGENTS.md). The current UI displays API and database health. Dashboard and monitor screens are planned.
+
 ## Technology
 
 - React
@@ -28,12 +30,13 @@ Organize code into reusable components, pages, hooks, services, types and utilit
 - Keep components focused.
 - Avoid unnecessary global state.
 - Avoid unnecessary dependencies.
+- Keep new components and API models type-safe under the existing TypeScript project configurations.
 
 ## API Integration
 
 - Centralize API communication.
 - Use typed request and response models.
-- Configure the API base URL through environment variables.
+- Use a public Vite API base URL when implementing centralized API configuration. The current health probes use hardcoded loopback URLs.
 - Handle loading, success, empty and error states.
 - Handle expired authentication appropriately.
 - Do not expose backend secrets.
@@ -53,3 +56,5 @@ Verify forms, validation, API integration, responsive layouts and error handling
 Run npm run build and available lint and test scripts.
 
 Do not claim successful verification unless commands were executed.
+
+The existing hook lint failures in `App.tsx` and `DatabaseStatus.tsx` are tracked in the [technical debt register](../docs/TECHNICAL_DEBT.md). Run lint and report its actual outcome.
