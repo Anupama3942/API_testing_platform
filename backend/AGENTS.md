@@ -53,6 +53,8 @@ Routes → Middleware → Controllers → Validators → Services → Prisma →
 - Monitor only authorized endpoints.
 - Treat monitor URLs as untrusted input.
 - Do not perform outbound requests from CRUD operations.
+- Day 07 uses simulated fixtures only. Keep the worker off by default and keep operator grants separate from monitor CRUD.
+- Keep transport outside transactions and coordinate result invalidation with monitor edits and deletion.
 - Require SSRF safeguards before enabling the monitoring engine.
 - Apply request timeouts, concurrency limits and response-size limits when the engine is implemented.
 

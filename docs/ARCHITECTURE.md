@@ -50,16 +50,14 @@ flowchart LR
 
 See the [API reference](API_SPECIFICATION.md) and the [Day 04 guide](day-04-monitor-management.md) for the creation sequence and response examples.
 
-## Proposed monitoring workflow
+## Controlled monitoring workflow
 
 ```mermaid
 flowchart TD
-    Schedule["Schedule due active monitors"] --> Policy["Validate authorized destination and egress policy"]
-    Policy -->|Allowed| Request["Perform bounded HTTP check"]
+    Schedule["Schedule due active monitors"] --> Policy["Match a separate synthetic operator grant"]
+    Policy -->|Allowed| Request["Execute a bounded canned fixture"]
     Policy -->|Denied| Block["Record policy outcome without a request"]
-    Request --> Store["Persist check and update monitor status"]
-    Store --> Evaluate["Evaluate incident transition"]
-    Evaluate --> Notify["Notify when policy requires"]
+    Request --> Store["Persist check and update current monitor atomically"]
 ```
 
-The scheduler, outbound requester, incident transitions, and email delivery are proposed. The implementation must meet the [security requirements](SECURITY_DESIGN.md#outbound-monitoring) before the requester is enabled.
+The single-process scheduler and fixture transport are implemented and disabled by default. Real transport, incident transitions, and email delivery belong to later work. See the [Day 07 design and lifecycle](day-07-monitoring-engine.md) and [outbound security gate](SECURITY_DESIGN.md#outbound-monitoring).

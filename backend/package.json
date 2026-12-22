@@ -4,7 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "tsx --test tests/monitor.integration.test.ts",
+    "test": "tsx --test tests/monitor.integration.test.ts tests/monitoring.unit.test.ts tests/monitoring.integration.test.ts",
     "dev": "tsx watch src/server.ts",
     "build": "tsc",
     "start": "node dist/server.js",
