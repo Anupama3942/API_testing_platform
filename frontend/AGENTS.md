@@ -1,6 +1,6 @@
 # Frontend Development Instructions
 
-Apply the [root instructions](../AGENTS.md). The current UI provides authentication and a read-only dashboard. Monitor editing screens are planned.
+Apply the [root instructions](../AGENTS.md). The current UI provides authentication, a protected dashboard, and Monitor Management.
 
 ## Technology
 
@@ -16,6 +16,7 @@ Organize code into reusable components, pages, hooks, services, types and utilit
 
 ## UI Standards
 
+- Follow the [UI design system](../docs/UI_DESIGN_SYSTEM.md).
 - Maintain a consistent visual design.
 - Support desktop and mobile layouts.
 - Use accessible colors and readable typography.

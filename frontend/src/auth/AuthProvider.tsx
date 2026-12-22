@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { api, ApiError } from "../api/client";
-import type { Credentials } from "../api/contracts";
+import type { Credentials, MonitorFields, MonitorQuery } from "../api/contracts";
 import { AuthContext } from "./auth-context";
 import type { AuthState } from "./auth-context";
 
@@ -96,7 +96,10 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [expiresAt, clearSession]);
 
-  const loadMonitors = useCallback(async (signal: AbortSignal) => {
+  const protectedRequest = useCallback(async <T,>(
+    signal: AbortSignal,
+    operation: (token: string, pending: AbortSignal) => Promise<T>,
+  ) => {
     const session = active.current;
     if (!session?.token || session.expiresAt === undefined) throw new ApiError("http", 401);
     if (session.expiresAt <= Date.now()) {
@@ -106,7 +109,7 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
 
     const pending = AbortSignal.any([signal, session.controller.signal]);
     try {
-      const result = await api.monitors(session.token, pending);
+      const result = await operation(session.token, pending);
       pending.throwIfAborted();
       return result;
     } catch (error) {
@@ -117,8 +120,22 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [clearSession]);
 
+  const loadMonitors = useCallback((signal: AbortSignal) => protectedRequest(signal, api.monitors), [protectedRequest]);
+  const listMonitors = useCallback((query: MonitorQuery, signal: AbortSignal) =>
+    protectedRequest(signal, (token, pending) => api.listMonitors(token, query, pending)), [protectedRequest]);
+  const getMonitor = useCallback((id: string, signal: AbortSignal) =>
+    protectedRequest(signal, (token, pending) => api.getMonitor(token, id, pending)), [protectedRequest]);
+  const createMonitor = useCallback((input: MonitorFields, signal: AbortSignal) =>
+    protectedRequest(signal, (token, pending) => api.createMonitor(token, input, pending)), [protectedRequest]);
+  const updateMonitor = useCallback((id: string, input: Partial<MonitorFields>, signal: AbortSignal) =>
+    protectedRequest(signal, (token, pending) => api.updateMonitor(token, id, input, pending)), [protectedRequest]);
+  const deleteMonitor = useCallback((id: string, signal: AbortSignal) =>
+    protectedRequest(signal, (token, pending) => api.deleteMonitor(token, id, pending)), [protectedRequest]);
+
   return (
-    <AuthContext.Provider value={{ state, signIn, signOut, loadMonitors }}>
+    <AuthContext.Provider value={{
+      state, signIn, signOut, loadMonitors, listMonitors, getMonitor, createMonitor, updateMonitor, deleteMonitor,
+    }}>
       {children}
     </AuthContext.Provider>
   );

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added the protected Monitor Management workspace with configuration CRUD, activity controls, server-side search and pagination, and confirmed dashboard refresh. Added responsive overview cards and password visibility controls.
+
 - Added light-theme registration, sign-in, protected overview, and not-found screens. The overview reads real account, monitor, and health data. Access tokens remain in memory.
 
 - Repository foundation with project documentation, agent guidance, and CI configuration. GitHub-hosted verification is pending a workflow run.

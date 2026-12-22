@@ -58,6 +58,7 @@
   font-size: 16px;
 }
 .field input[aria-invalid="true"] { border-color: var(--error); }
+.password-control { display: flex; gap: var(--space-2); }
 .field-error { color: var(--error); font-size: 13px; }
 .auth-submit { width: 100%; justify-content: space-between; margin-top: var(--space-1); }
 .notice { margin-bottom: var(--space-4); padding: var(--space-2) var(--space-3); border-radius: var(--radius-control); }
@@ -118,10 +119,20 @@
 .sidebar-nav a:hover, .sidebar-nav a[aria-current] { background: var(--hover-surface); color: var(--text); }
 .sidebar-nav a[aria-current] { font-weight: 600; }
 .dashboard-main { grid-area: main; min-width: 0; }
-.dashboard-content { max-width: 1248px; margin-inline: auto; padding: var(--space-6) var(--space-4) var(--space-10); }
+.dashboard-content { container-type: inline-size; max-width: 1248px; margin-inline: auto; padding: var(--space-6) var(--space-4) var(--space-10); }
 .page-heading { margin-bottom: var(--space-6); }
 .page-heading p { margin-top: var(--space-1); }
-.metric-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+.metric-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+@container (min-width: 460px) {
+  .metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (min-width: 696px) {
+  .metric-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
 .metric-panel { min-width: 0; padding: var(--space-3) var(--space-4) var(--space-4); }
 .metric-heading { min-height: 44px; display: flex; justify-content: space-between; align-items: center; gap: var(--space-1); }
 .metric-heading h2 { display: flex; align-items: center; gap: var(--space-2); font-size: 13px; letter-spacing: normal; }
@@ -158,6 +169,7 @@
   padding: var(--space-4);
 }
 .section-heading p, .table-message p { margin-top: var(--space-1); }
+.section-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .table-message { border-top: 1px solid var(--border); padding: var(--space-6) var(--space-4); }
 .table-message[role="alert"] { color: var(--error); }
 table { width: 100%; border-collapse: collapse; text-align: left; }
@@ -215,6 +227,5 @@ thead th { font-size: 12px; font-weight: 600; }
 }
 
 @media (min-width: 1000px) {
-  .metric-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .dashboard-content { padding-inline: var(--space-8); }
 }
