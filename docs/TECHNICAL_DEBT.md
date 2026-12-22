@@ -5,6 +5,7 @@
 | On Prisma updates or dependency advisories | Prisma 6.19.3 uses scoped Effect and DeepmergeTS overrides to resolve four prior high-severity audit entries. The overrides replace Prisma's exact transitive pins. | Review removal when upstream pins patched versions. Repeat clean installation, both audit modes, generation, validation, and PostgreSQL tests. Require hosted Linux CI before merge. See [ADR 0002](adr/0002-prisma-dependency-security-remediation.md). |
 | Before deployment | Browser routes and the centralized API client need deployment configuration. | Serve the SPA entry point on deep links, set the public API origin, and verify HTTPS and the deployed CORS policy. |
 | Before enabling outbound checks | CRUD validates URL format and stores the destination. The runtime destination and egress policy has yet to be implemented. | Test the controls in the [security design](SECURITY_DESIGN.md#outbound-monitoring) before enabling a worker. |
+| Before unattended or automatic mutation retries | Monitor creation has no server-side idempotency key. A matching name can help review an ambiguous failure, but cannot establish which write created the record. | Day 06 requires reconciliation and a deliberate retry. Review an idempotency contract if automatic retry becomes necessary. |
 
 ## Resolved
 

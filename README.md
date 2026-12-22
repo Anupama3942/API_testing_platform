@@ -4,9 +4,9 @@ A personal university MVP for managing and, in later milestones, monitoring API 
 
 ## Current status
 
-Days 01–05 are implemented. The frontend provides registration, sign-in, and a protected overview with account details, recent monitors, and platform and database health. The backend provides health, authentication, and owner-scoped Monitor CRUD with search, filters, and pagination. See the [Day 05 guide](docs/day-05-dashboard-auth-ui.md), [roadmap](docs/DEVELOPMENT_ROADMAP.md), and [testing strategy](docs/TESTING_STRATEGY.md).
+Days 01–06 are implemented. The frontend provides registration, sign-in, a protected overview, and an owner-scoped Monitor Management workspace with creation, editing, activity controls, search, filters, pagination, and deletion. See the [Day 06 guide](docs/day-06-monitor-management-ui.md), [UI design system](docs/UI_DESIGN_SYSTEM.md), [roadmap](docs/DEVELOPMENT_ROADMAP.md), and [testing strategy](docs/TESTING_STRATEGY.md).
 
-Monitor creation, editing, and deletion screens, scheduled monitoring, uptime analytics, history, incidents, and notifications are planned. This is a local MVP.
+Scheduled monitoring, uptime analytics, history, incidents, and notifications are planned. This is a local MVP.
 
 ## Stack and architecture
 

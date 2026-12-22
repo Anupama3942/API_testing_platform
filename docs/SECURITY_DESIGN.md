@@ -58,3 +58,5 @@ Day 04 validates and stores HTTP(S) URLs without sending requests to them. Only 
 Monitor errors use generic client responses. Review startup and database health diagnostics before shipping centralized logs. Keep authorization headers, JWTs, credentials, and sensitive URL paths and queries out of logs. Restrict access to diagnostic data.
 
 Monitor deletion cascades to checks and incident history. Document retention and deletion windows before storing ongoing telemetry. Before deployment, define backup cadence, access, encryption, retention, restoration procedures, and recovery objectives. Validate a restore in an isolated environment.
+
+The monitor workspace presents the cascade consequence before confirmation and offers disabling to retain history. Destination URLs appear only in configuration forms. The client restricts monitor calls to the configured API origin and validates item IDs. If a write response is lost, the UI requires a server check before a deliberate retry. Browser-side cancellation can discard a result after logout or navigation even when the server has already applied the write.

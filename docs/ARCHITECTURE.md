@@ -4,14 +4,14 @@
 
 ```mermaid
 flowchart LR
-    User["Project user"] --> UI["React / Vite auth and dashboard"]
+    User["Project user"] --> UI["React / Vite workspace"]
     User --> Client["Local API client"]
-    UI -->|Auth, profile, monitor list and health| API["Express REST API"]
+    UI -->|Auth, profile, monitor CRUD and health| API["Express REST API"]
     Client -->|Health, auth, monitor CRUD| API
     API -->|Prisma| DB[("PostgreSQL")]
 ```
 
-The UI uses a single typed client for registration, login, profile, monitor overview, and both health checks. An in-memory auth provider verifies the profile before exposing the protected dashboard and cancels requests when its session ends. The backend listens on loopback and allows the configured local frontend origin. See the [Day 05 guide](day-05-dashboard-auth-ui.md) and [stack ADR](adr/0001-technology-stack.md).
+The UI uses one typed client for authentication, Monitor Management, and both health checks. The auth provider verifies the account profile and supplies session-bound operations to the dashboard and Monitors page without exposing tokens to page components. The workspace shell provides shared navigation. The monitor page owns query and draft state, and the overview requests fresh summary data on entry. The backend listens on loopback and allows the configured local frontend origin. See the [Day 06 guide](day-06-monitor-management-ui.md) and [stack ADR](adr/0001-technology-stack.md).
 
 ## Implemented backend layers
 

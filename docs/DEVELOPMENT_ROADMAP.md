@@ -9,7 +9,7 @@
 | 03 | User authentication | Implemented. Registration, JWT login, and protected profile exist. |
 | 04 | Monitor Management CRUD | Implemented. Five owner-scoped routes and a local integration suite exist. |
 | 05 | Dashboard and Authentication UI | Implemented. Registration, sign-in, a protected overview, and a not-found route. See the [Day 05 guide](day-05-dashboard-auth-ui.md). |
-| 06 | Monitor Management Frontend | Planned |
+| 06 | Monitor Management Frontend | Implemented. Protected configuration CRUD, search, filters, pagination, and activity controls. See the [Day 06 guide](day-06-monitor-management-ui.md). |
 | 07 | Automatic Monitoring Engine | Planned |
 | 08 | Uptime and Response Time Analytics | Planned |
 | 09 | Monitoring History and Charts | Planned |

@@ -1,4 +1,5 @@
 import type { MonitorSummary as Summary } from "../api/contracts";
+import { Link } from "react-router";
 import Icon from "./Icon";
 
 type SummaryState = { status: "loading" | "error" } | { status: "success"; data: Summary };
@@ -13,9 +14,12 @@ export default function MonitorSummary({ state, retry }: { state: SummaryState; 
           <h2 id="monitors-heading">Recent monitors</h2>
           <p className="secondary">Latest configurations and their stored status.</p>
         </div>
-        <button type="button" className="button button-secondary" disabled={state.status === "loading"} onClick={retry}>
-          <Icon name="refresh" /> Refresh<span className="sr-only"> monitors</span>
-        </button>
+        <div className="section-actions">
+          <Link className="button button-secondary" to="/monitors">Manage monitors</Link>
+          <button type="button" className="button button-secondary" disabled={state.status === "loading"} onClick={retry}>
+            <Icon name="refresh" /> Refresh<span className="sr-only"> monitors</span>
+          </button>
+        </div>
       </div>
       {state.status === "loading" && <p className="table-message" role="status">Loading monitors…</p>}
       {state.status === "error" && <p className="table-message" role="alert">Could not load monitors. Use Refresh to try again.</p>}

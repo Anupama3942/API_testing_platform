@@ -1,11 +1,13 @@
 import { useRef, useState } from "react";
 import type { ReactNode } from "react";
+import { NavLink, useLocation } from "react-router";
 import { useAuth } from "../auth/auth-context";
 import Brand from "./Brand";
 import Icon from "./Icon";
 
 export default function AppShell({ children, name }: { children: ReactNode; name: string }) {
   const { signOut } = useAuth();
+  const overview = useLocation().pathname.toLowerCase() === "/dashboard";
   const [expanded, setExpanded] = useState(false);
   const menuButton = useRef<HTMLButtonElement>(null);
 
@@ -39,10 +41,13 @@ export default function AppShell({ children, name }: { children: ReactNode; name
         onKeyDown={(event) => { if (event.key === "Escape" && expanded) closeMenu(); }}>
         <div className="sidebar-brand"><Brand /></div>
         <nav aria-label="Dashboard sections" className="sidebar-nav">
-          <a href="#overview" aria-current="page" onClick={() => setExpanded(false)}><Icon name="overview" /> Overview</a>
-          <a href="#recent-monitors" onClick={() => setExpanded(false)}><Icon name="list" /> Recent monitors</a>
-          <a href="#system-health" onClick={() => setExpanded(false)}><Icon name="pulse" /> System health</a>
-          <a href="#account" onClick={() => setExpanded(false)}><Icon name="user" /> Account</a>
+          <NavLink to="/dashboard" end onClick={() => setExpanded(false)}><Icon name="overview" /> Overview</NavLink>
+          <NavLink to="/monitors" end onClick={() => setExpanded(false)}><Icon name="list" /> Monitors</NavLink>
+          {overview && <>
+            <a href="#recent-monitors" onClick={() => setExpanded(false)}><Icon name="list" /> Recent monitors</a>
+            <a href="#system-health" onClick={() => setExpanded(false)}><Icon name="pulse" /> System health</a>
+            <a href="#account" onClick={() => setExpanded(false)}><Icon name="user" /> Account</a>
+          </>}
         </nav>
       </aside>
       <main className="dashboard-main" id="main-content" tabIndex={-1}>{children}</main>

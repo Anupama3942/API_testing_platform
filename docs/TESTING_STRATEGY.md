@@ -5,7 +5,7 @@ Implementation status is maintained in the [roadmap](DEVELOPMENT_ROADMAP.md). A 
 ## Current coverage
 
 - **Backend:** `npm test` runs the checked-in HTTP integration suite using `tsx` and Node's test runner against local PostgreSQL. It covers registration and login, rejected JWT claims, deleted-account requests, account lookup failures and profile lookup reuse, cache headers, health probes, input validation, owner isolation, filtering and pagination, status transitions, concurrent edits, and deletion cascades.
-- **Frontend:** `npm run build` and `npm run lint` check the frontend. `npm test` runs Playwright on desktop and 320 px viewports with isolated API responses. Coverage includes routing, form validation, session boundaries, protected `401`, independent dashboard states, and component contrast.
+- **Frontend:** `npm run build` and `npm run lint` check the frontend. `npm test` runs Playwright on desktop and 320 px viewports with isolated API responses. Coverage includes Day 05 authentication and overview behavior, monitor CRUD and filters, cancellation, ambiguous mutations, keyboard dialogs, and reflow at six widths.
 - **Database:** `npx prisma generate` produces the client, `npx prisma validate` checks the schema, and `npx prisma migrate deploy` applies committed migrations to the explicitly configured database.
 
 ## Local integration run
@@ -29,6 +29,8 @@ Pop-Location
 ```
 
 The integration suite listens on an ephemeral loopback port and creates isolated fixtures under unique accounts, including an account deleted after login. It cleans up its own records after the run. Serial tests use temporary account-lookup doubles to count calls and simulate database failures, then restore them before later tests. No database reset, live endpoint, or third-party API is required. The [Day 04 guide](day-04-monitor-management.md#local-testing) includes a manual Postman checklist.
+
+For Day 06 live browser acceptance, start a separate backend on a disposable PostgreSQL database and use a production frontend build configured for that instance. Keep live results separate from the controlled Playwright fixtures. The [Day 06 guide](day-06-monitor-management-ui.md#verification) lists the two-account flow.
 
 ## GitHub Actions
 

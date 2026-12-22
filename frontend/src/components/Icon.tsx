@@ -10,6 +10,7 @@ const paths = {
   api: "m8 6-6 6 6 6m8-12 6 6-6 6m-2-15-4 18",
   database: "M3 6v12c0 2 4 3 9 3s9-1 9-3V6M3 12c0 2 4 3 9 3s9-1 9-3m0-6c0 2-4 3-9 3S3 8 3 6s4-3 9-3 9 1 9 3Z",
   arrowRight: "M4 12h15m-6-6 6 6-6 6",
+  plus: "M12 5v14M5 12h14",
 } as const;
 
 export default function Icon({ name }: { name: keyof typeof paths }) {

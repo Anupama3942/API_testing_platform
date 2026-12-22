@@ -4,7 +4,9 @@ import { apiOrigin } from "./api/client";
 import AuthProvider from "./auth/AuthProvider";
 import RequireAuth from "./auth/RequireAuth";
 import { useAuth } from "./auth/auth-context";
+import AppShell from "./components/AppShell";
 import Brand from "./components/Brand";
+import MonitorsPage from "./features/monitors/MonitorsPage";
 import AuthPage from "./pages/AuthPage";
 import DashboardPage from "./pages/DashboardPage";
 import NotFoundPage from "./pages/NotFoundPage";
@@ -17,6 +19,11 @@ function HomeRedirect() {
 function SignedOutRoutes() {
   const { state } = useAuth();
   return state.status === "signed-in" ? <Navigate to="/dashboard" replace /> : <Outlet />;
+}
+
+function WorkspaceLayout() {
+  const { state } = useAuth();
+  return state.status === "signed-in" ? <AppShell name={state.profile.name}><Outlet /></AppShell> : null;
 }
 
 export default function App() {
@@ -41,7 +48,10 @@ export default function App() {
               <Route path="/register" element={<AuthPage mode="register" key="register" />} />
             </Route>
             <Route element={<RequireAuth />}>
-              <Route path="/dashboard" element={<DashboardPage />} />
+              <Route element={<WorkspaceLayout />}>
+                <Route path="/dashboard" element={<DashboardPage />} />
+                <Route path="/monitors" element={<MonitorsPage />} />
+              </Route>
             </Route>
             <Route path="*" element={<NotFoundPage />} />
           </Routes>

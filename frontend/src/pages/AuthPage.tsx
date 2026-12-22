@@ -30,6 +30,7 @@ export default function AuthPage({ mode }: { mode: "login" | "register" }) {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [passwordVisible, setPasswordVisible] = useState(false);
   const [errors, setErrors] = useState<Errors>({});
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
@@ -49,6 +50,7 @@ export default function AuthPage({ mode }: { mode: "login" | "register" }) {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (active.current) return;
+    setPasswordVisible(false);
     const cleanEmail = email.trim();
     const cleanName = name.trim();
     const next: Errors = {};
@@ -124,11 +126,17 @@ export default function AuthPage({ mode }: { mode: "login" | "register" }) {
             </div>
             <div className="field">
               <label htmlFor="password">Password</label>
-              <input id="password" name="password" type="password" required value={password}
-                autoComplete={registering ? "new-password" : "current-password"}
-                aria-invalid={!!errors.password}
-                aria-describedby={errors.password ? "password-error" : registering ? "password-hint" : undefined}
-                onChange={(event) => { setPassword(event.target.value); clearError("password"); }} />
+              <div className="password-control">
+                <input id="password" name="password" type={passwordVisible ? "text" : "password"} required value={password}
+                  autoComplete={registering ? "new-password" : "current-password"} spellCheck={false}
+                  autoCapitalize="none" aria-invalid={!!errors.password}
+                  aria-describedby={errors.password ? "password-error" : registering ? "password-hint" : undefined}
+                  onChange={(event) => { setPassword(event.target.value); clearError("password"); }} />
+                <button type="button" className="button button-secondary" aria-controls="password" disabled={pending}
+                  onClick={() => setPasswordVisible((visible) => !visible)}>
+                  {passwordVisible ? "Hide" : "Show"}<span className="sr-only"> password</span>
+                </button>
+              </div>
               {errors.password
                 ? <p id="password-error" className="field-error" role="alert">{errors.password}</p>
                 : registering && <p id="password-hint" className="secondary">Use at least 12 characters.</p>}

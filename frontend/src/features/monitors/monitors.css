@@ -1,0 +1,86 @@
+.monitor-page-heading, .monitor-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.monitor-filters, .monitor-editor { padding: var(--space-4); }
+.monitor-filters, .monitor-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
+  gap: var(--space-3);
+}
+.monitor-filters .field { margin-bottom: 0; }
+.monitor-filters input, .monitor-form .field input, .monitor-workspace select {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+.monitor-form .field input[aria-invalid="true"], .monitor-form select[aria-invalid="true"] { border-color: var(--error); }
+.monitor-form { display: grid; gap: var(--space-4); margin-top: var(--space-4); }
+.monitor-form fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+.monitor-checkbox { display: flex; align-items: center; gap: var(--space-2); min-height: 44px; }
+.monitor-checkbox input { width: 16px; height: 16px; accent-color: var(--accent); }
+.monitor-pagination { padding: var(--space-3) var(--space-4); border-top: 1px solid var(--border); }
+.monitor-workspace .notice button, .monitor-list .table-message button { margin-top: var(--space-2); }
+
+.management-table .management-extra { display: none; }
+.management-mobile { display: grid; gap: var(--space-1); font-size: 12px; font-weight: 400; margin-top: var(--space-1); }
+.management-table th, .management-table td { vertical-align: middle; }
+.management-table tr > :last-child { width: 1%; text-align: right; }
+.monitor-actions { position: relative; display: inline-block; text-align: left; }
+.monitor-actions summary { list-style: none; }
+.monitor-actions summary::-webkit-details-marker { display: none; }
+.monitor-action-panel {
+  position: absolute;
+  inset: calc(100% + var(--space-1)) 0 auto auto;
+  z-index: 1;
+  min-width: 140px;
+  padding: var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: 0 4px 12px #18181b12;
+}
+.monitor-action-panel button {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius-control);
+  text-align: left;
+  color: var(--text);
+  background: var(--surface);
+  cursor: pointer;
+}
+.monitor-action-panel .monitor-danger { color: var(--error); }
+.monitor-action-panel button:hover:not(:disabled) { background: var(--hover-surface); }
+.monitor-action-panel button:disabled { opacity: 0.7; cursor: not-allowed; }
+.delete-dialog {
+  width: min(440px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  padding: var(--space-5);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.delete-dialog::backdrop { background: #18181b66; }
+.delete-dialog p, .delete-dialog .section-actions { margin-top: var(--space-3); }
+.delete-dialog .button-danger { color: var(--button-text); background: var(--error); }
+.delete-dialog .button-danger:hover:not(:disabled) { background: #991b1b; }
+
+@container (min-width: 480px) {
+  .management-table .management-extra { display: table-cell; }
+  .management-mobile { display: none; }
+}
