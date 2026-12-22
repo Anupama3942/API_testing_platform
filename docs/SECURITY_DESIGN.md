@@ -1,0 +1,58 @@
+# Security design
+
+## Implemented identity and authorization
+
+Registration normalizes and validates email and uses bcryptjs with cost 12. Password validation caps bcrypt input at 72 UTF-8 bytes. Login returns a time-limited HS256 JWT. The API verifies the signature, algorithm, issuer, audience, and expiry. It requires a finite expiration claim and a UUID subject. Supported expiry settings are `15m`, `30m`, and `1h`. Registration is limited to five attempts per hour and login to ten per 15 minutes under the existing IP-based limiters.
+
+```mermaid
+sequenceDiagram
+    participant Client
+    participant API as Auth API
+    participant DB as PostgreSQL
+    participant Monitor as Monitor API
+    Client->>API: Submit email and password
+    API->>DB: Look up account by email
+    DB-->>API: Account and password hash
+    API->>API: Verify password and issue expiring JWT
+    API-->>Client: Access token and public profile
+    Client->>Monitor: Call protected route with Bearer token
+    Monitor->>Monitor: Set no-store and verify JWT claims
+    alt Missing or invalid token
+        Monitor-->>Client: 401
+    else Verified token
+        Monitor->>DB: Look up account by primary key
+        alt Account missing
+            Monitor-->>Client: 401 User account unavailable
+        else Account lookup fails
+            Monitor-->>Client: 500 Internal server error
+        else Account exists
+            Monitor->>DB: Query with verified owner ID
+            DB-->>Monitor: Owned result or no match
+            Monitor-->>Client: Response or generic error
+        end
+    end
+```
+
+The guard verifies credentials before doing any account lookup. It adds one indexed read for each valid monitor request and selects only the account ID. For `/api/auth/me` the guard loads the public profile in one read and passes it to the controller. Request-local identity is set only after the account is found, and no cross-request account cache is used. Failed lookups return a generic `500` and log a fixed message. Monitor row queries still use the verified owner and monitor ID to prevent insecure direct object references (IDOR). Strict schemas reject server-managed fields, and missing and non-owned monitors remain indistinguishable in the API response.
+
+Tokens are bearer credentials. Account deletion blocks future protected requests when the account lookup observes the deletion. A request that has already passed the guard can continue; ownership checks and database constraints still apply, and concurrent deletion can change its outcome. The MVP has no refresh flow or way to revoke an individual token for an existing account. Browser token storage and expiration UX require review before frontend auth lands.
+
+## Sensitive response caching
+
+The API sets `Cache-Control: no-store` on the auth and monitor route scopes before CORS, parsing, rate limiting, or authentication can send a response. This includes login tokens, account and monitor data, and error or empty responses. Public health routes keep their existing cache behavior. `no-store` instructs compliant HTTP caches to avoid storing the exchange. It cannot erase copies already stored or control application-managed storage, logs, or noncompliant intermediaries. See [RFC 9111](https://www.rfc-editor.org/rfc/rfc9111.html#section-5.2.2.5).
+
+## Outbound monitoring
+
+Day 04 validates and stores HTTP(S) URLs without sending requests to them. Only owned or explicitly authorized endpoints may be monitored. Before adding the engine, enforce an approved destination policy on resolved addresses at connection time, validate redirect destinations or disable redirects, and prevent DNS rebinding from bypassing the check. Restrict egress and enforce bounded request duration, response size, redirect count, and concurrency. Exclude ambient credentials and sensitive headers from outbound requests. See the [OWASP SSRF prevention guide](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html).
+
+## Secrets, transport, and dependencies
+
+- Keep real environment files ignored and use placeholders in tracked examples. Provision unique private signing material per environment. Treat all `VITE_` values as public.
+- Local development uses HTTP on loopback. Require HTTPS for externally accessible clients and APIs, a deliberate CORS allowlist, and least-privilege database access before deployment.
+- Review npm audit and Dependabot output. Prisma CLI and Client are pinned to 6.19.3, with patched Effect and DeepmergeTS versions scoped to `@prisma/config@6.19.3`. Review the overrides whenever Prisma changes its dependency pins or a new advisory affects them. The workflow continues to block on high or critical audit findings. See [ADR 0002](adr/0002-prisma-dependency-security-remediation.md).
+
+## Logging, retention, and recovery
+
+Monitor errors use generic client responses. Review startup and database health diagnostics before shipping centralized logs. Keep authorization headers, JWTs, credentials, and sensitive URL paths and queries out of logs. Restrict access to diagnostic data.
+
+Monitor deletion cascades to checks and incident history. Document retention and deletion windows before storing ongoing telemetry. Before deployment, define backup cadence, access, encryption, retention, restoration procedures, and recovery objectives. Validate a restore in an isolated environment.

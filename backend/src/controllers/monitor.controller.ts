@@ -1,0 +1,107 @@
+import { Prisma } from "@prisma/client";
+import type { ErrorRequestHandler, Request, Response } from "express";
+import type { ZodError } from "zod";
+
+import * as monitors from "../services/monitor.service";
+import {
+  createMonitorSchema,
+  listMonitorsSchema,
+  monitorParamsSchema,
+  updateMonitorSchema,
+} from "../validators/monitor.validator";
+
+type AuthenticatedResponse = Response<unknown, { userId: string }>;
+
+function sendValidationError(res: Response, error: ZodError): void {
+  res.status(400).json({
+    success: false,
+    message: "Validation failed",
+    errors: error.issues.map((issue) => ({
+      field: issue.path.join("."),
+      message: issue.code === "unrecognized_keys" ? "Unexpected fields" : issue.message,
+    })),
+  });
+}
+
+export async function create(req: Request, res: AuthenticatedResponse): Promise<void> {
+  const body = createMonitorSchema.safeParse(req.body);
+  if (!body.success) {
+    sendValidationError(res, body.error);
+    return;
+  }
+
+  const data = await monitors.createMonitor(res.locals.userId, body.data);
+  res.status(201).json({ success: true, message: "Monitor created", data });
+}
+
+export async function list(req: Request, res: AuthenticatedResponse): Promise<void> {
+  const query = listMonitorsSchema.safeParse(req.query);
+  if (!query.success) {
+    sendValidationError(res, query.error);
+    return;
+  }
+
+  const { monitors: data, pagination } = await monitors.listMonitors(res.locals.userId, query.data);
+  res.status(200).json({ success: true, data, pagination });
+}
+
+export async function get(req: Request, res: AuthenticatedResponse): Promise<void> {
+  const params = monitorParamsSchema.safeParse(req.params);
+  if (!params.success) {
+    sendValidationError(res, params.error);
+    return;
+  }
+
+  const data = await monitors.getMonitor(res.locals.userId, params.data.id);
+  res.status(200).json({ success: true, data });
+}
+
+export async function update(req: Request, res: AuthenticatedResponse): Promise<void> {
+  const params = monitorParamsSchema.safeParse(req.params);
+  if (!params.success) {
+    sendValidationError(res, params.error);
+    return;
+  }
+
+  const body = updateMonitorSchema.safeParse(req.body);
+  if (!body.success) {
+    sendValidationError(res, body.error);
+    return;
+  }
+
+  const data = await monitors.updateMonitor(res.locals.userId, params.data.id, body.data);
+  res.status(200).json({ success: true, message: "Monitor updated", data });
+}
+
+export async function remove(req: Request, res: AuthenticatedResponse): Promise<void> {
+  const params = monitorParamsSchema.safeParse(req.params);
+  if (!params.success) {
+    sendValidationError(res, params.error);
+    return;
+  }
+
+  await monitors.deleteMonitor(res.locals.userId, params.data.id);
+  res.status(204).end();
+}
+
+export const handleMonitorError: ErrorRequestHandler = (error: unknown, _req, res, next) => {
+  if (res.headersSent) {
+    next(error);
+    return;
+  }
+
+  if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
+    res.status(404).json({ success: false, message: "Monitor unavailable" });
+    return;
+  }
+
+  // Express marks request parser and parameter decoding errors with a 4xx status.
+  if (error instanceof Error && "status" in error && typeof error.status === "number" &&
+      error.status >= 400 && error.status < 500) {
+    res.status(400).json({ success: false, message: "Invalid request" });
+    return;
+  }
+
+  console.error("Monitor operation failed");
+  res.status(500).json({ success: false, message: "Internal server error" });
+};

@@ -1,0 +1,45 @@
+# Testing strategy
+
+Implementation status is maintained in the [roadmap](DEVELOPMENT_ROADMAP.md). A build, test, or hosted CI job counts as verified only after that check actually runs.
+
+## Current coverage
+
+- **Backend:** `npm test` runs the checked-in HTTP integration suite using `tsx` and Node's test runner against local PostgreSQL. It covers registration and login, rejected JWT claims, deleted-account requests, account lookup failures and profile lookup reuse, cache headers, health probes, input validation, owner isolation, filtering and pagination, status transitions, concurrent edits, and deletion cascades.
+- **Frontend:** `npm run build` type-checks and bundles the app, and `npm run lint` runs ESLint. There is currently no frontend test script.
+- **Database:** `npx prisma generate` produces the client, `npx prisma validate` checks the schema, and `npx prisma migrate deploy` applies committed migrations to the explicitly configured database.
+
+## Local integration run
+
+Use a dedicated, migrated loopback PostgreSQL database and a separate shadow database. Point the backend environment at those resources before running schema generation or the test suite. Keep real credentials in local configuration. Use the [README setup](../README.md#local-setup) and confirm the destination before applying migrations.
+
+```powershell
+Push-Location backend
+npx prisma generate
+npx prisma validate
+npm run build
+npm test
+Pop-Location
+
+Push-Location frontend
+npm run build
+npm run lint
+Pop-Location
+```
+
+The integration suite listens on an ephemeral loopback port and creates isolated fixtures under unique accounts, including an account deleted after login. It cleans up its own records after the run. Serial tests use temporary account-lookup doubles to count calls and simulate database failures, then restore them before later tests. No database reset, live endpoint, or third-party API is required. The [Day 04 guide](day-04-monitor-management.md#local-testing) includes a manual Postman checklist.
+
+## GitHub Actions
+
+The [workflow](../.github/workflows/ci.yml) uses Node 22 and lockfile installs. The backend job explicitly generates Prisma Client and validates the schema before the build and integration tests. It applies the committed migration to a fresh PostgreSQL 18 service. The frontend job fails if its lint step fails. Separate dependency audit jobs block on high or critical advisories and report command errors. The workflow requires a GitHub-hosted run before any hosted result can be reported.
+
+## Foundation verification record
+
+Local verification on 2026-12-22 used Node.js 22.19.0. Both builds and Prisma Client 6.19.0 generation and validation passed. The committed migration applied to a fresh local PostgreSQL 18.6 instance, and all 12 integration tests passed there. The frontend lint command reported the two known hook errors. The backend audit reported four high-severity package entries, and the frontend audit reported zero. GitHub Actions execution remains pending.
+
+In the frontend follow-up, both hook errors were resolved and frontend lint and build passed locally. See the [resolution](TECHNICAL_DEBT.md#resolved).
+
+## Prisma remediation experiment
+
+The Prisma 6.19.3 experiment passed clean installs, explicit Client generation, validation, build, and all 12 integration tests on Windows with disposable PostgreSQL 18.6. Both audit modes reported zero vulnerabilities. The dependency-only install also passed compiled startup after explicit Client generation. Linux-targeted package resolution passed without executing Linux native engines. See [ADR 0002](adr/0002-prisma-dependency-security-remediation.md) for the test scope and hosted Linux CI requirement.
+
+After applying the exact dependency files to `feature/monitor-management`, the Windows checkout passed `npm ci`, explicit generation, schema validation, and the backend build again. The committed migration applied to a new disposable PostgreSQL 18.6 instance and all 12 backend tests passed. `npm audit` and `npm audit --omit=dev` both exited successfully with zero vulnerabilities. Hosted Linux verification is pending.

@@ -1,0 +1,10 @@
+# Normalize newly added or edited text through Git's standard text handling.
+* text=auto
+*.sh text eol=lf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary

@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
 import "./App.css";
 import DatabaseStatus from "./components/DatabaseStatus";
+import { useHealthCheck } from "./hooks/useHealthCheck";
 
 interface HealthResponse {
   status: string;
@@ -10,41 +10,11 @@ interface HealthResponse {
 }
 
 function App() {
-  const [health, setHealth] =
-    useState<HealthResponse | null>(null);
-
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-
-  async function checkHealth() {
-    setLoading(true);
-    setError("");
-    setHealth(null);
-
-    try {
-      const response = await fetch(
-        "http://127.0.0.1:5000/api/health",
-        { signal: AbortSignal.timeout(5000) }
-      );
-
-      if (!response.ok) {
-        throw new Error("API request failed");
-      }
-
-      const data: HealthResponse =
-        await response.json();
-
-      setHealth(data);
-    } catch {
-      setError("Unable to connect to backend server");
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  useEffect(() => {
-    void checkHealth();
-  }, []);
+  const { state, retry } = useHealthCheck<HealthResponse>(
+    "http://127.0.0.1:5000/api/health"
+  );
+  const loading = state.status === "loading";
+  const health = state.status === "success" ? state.data : null;
 
   return (
     <main className="container">
@@ -61,11 +31,11 @@ function App() {
 
         {loading && <p>Checking server...</p>}
 
-        {!loading && error && (
-          <p className="offline">{error}</p>
+        {state.status === "error" && (
+          <p className="offline">Unable to connect to backend server</p>
         )}
 
-        {!loading && health && (
+        {health && (
           <>
             <p className="online">
               ● Server Status: {health.status}
@@ -85,7 +55,7 @@ function App() {
         )}
 
         <button
-          onClick={checkHealth}
+          onClick={retry}
           disabled={loading}
         >
           {loading ? "Checking..." : "Check Again"}

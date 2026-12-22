@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useHealthCheck } from "../hooks/useHealthCheck";
 
 interface DatabaseHealth {
   status: string;
@@ -9,41 +9,11 @@ interface DatabaseHealth {
 }
 
 export default function DatabaseStatus() {
-  const [health, setHealth] =
-    useState<DatabaseHealth | null>(null);
-
-  const [loading, setLoading] = useState(true);
-
-  async function checkDatabase() {
-    setLoading(true);
-    setHealth(null);
-
-    try {
-      const response = await fetch(
-        "http://127.0.0.1:5000/api/health/database",
-        {
-          signal: AbortSignal.timeout(5000),
-        }
-      );
-
-      if (!response.ok) {
-        throw new Error("Database unavailable");
-      }
-
-      const data: DatabaseHealth =
-        await response.json();
-
-      setHealth(data);
-    } catch {
-      setHealth(null);
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  useEffect(() => {
-    void checkDatabase();
-  }, []);
+  const { state, retry } = useHealthCheck<DatabaseHealth>(
+    "http://127.0.0.1:5000/api/health/database"
+  );
+  const loading = state.status === "loading";
+  const health = state.status === "success" ? state.data : null;
 
   return (
     <section className="status-card">
@@ -73,7 +43,7 @@ export default function DatabaseStatus() {
       )}
 
       <button
-        onClick={checkDatabase}
+        onClick={retry}
         disabled={loading}
       >
         {loading ? "Checking..." : "Check Database"}

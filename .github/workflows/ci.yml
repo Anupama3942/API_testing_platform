@@ -1,0 +1,100 @@
+name: MVP verification
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+      - 'feature/**'
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend build and PostgreSQL integration tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      DATABASE_URL: postgresql://postgres@127.0.0.1:5432/monitor_ci?schema=public
+      SHADOW_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/monitor_ci_shadow?schema=public
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_DB: monitor_ci
+          # Disposable container on this job's runner, published on loopback only.
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - '127.0.0.1:5432:5432'
+        options: >-
+          --health-cmd "pg_isready -U postgres -d monitor_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - run: npm ci
+      - run: npx prisma generate
+      - run: npx prisma validate
+      - run: npm run build
+      - name: Prepare isolated database and signing secret
+        env:
+          POSTGRES_SERVICE_ID: ${{ job.services.postgres.id }}
+        run: |
+          docker exec "$POSTGRES_SERVICE_ID" createdb -U postgres monitor_ci_shadow
+          ci_jwt_secret="$(node -e 'process.stdout.write(require("node:crypto").randomBytes(48).toString("hex"))')"
+          printf '::add-mask::%s\n' "$ci_jwt_secret"
+          printf 'JWT_SECRET=%s\n' "$ci_jwt_secret" >> "$GITHUB_ENV"
+      - run: npx prisma migrate deploy
+      - run: npm test
+
+  frontend:
+    name: Frontend build and lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run build
+      - run: npm run lint
+
+  dependency-audit:
+    name: Dependency audit (${{ matrix.package }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [backend, frontend]
+    defaults:
+      run:
+        working-directory: ${{ matrix.package }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - run: npm audit --audit-level=high

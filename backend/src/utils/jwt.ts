@@ -1,8 +1,13 @@
 import jwt from "jsonwebtoken";
+import { z } from "zod";
 import { env } from "../config/env";
 
 const ISSUER = "api-monitoring-platform";
 const AUDIENCE = "api-monitoring-users";
+const accessTokenClaims = z.object({
+  sub: z.uuid(),
+  exp: z.number().finite(),
+});
 
 export function generateAccessToken(
   userId: string
@@ -33,12 +38,10 @@ export function verifyAccessToken(
     }
   );
 
-  if (
-    typeof decoded === "string" ||
-    typeof decoded.sub !== "string"
-  ) {
+  const claims = accessTokenClaims.safeParse(decoded);
+  if (!claims.success) {
     throw new Error("Invalid token payload");
   }
 
-  return decoded.sub;
+  return claims.data.sub;
 }

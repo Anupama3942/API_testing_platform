@@ -33,6 +33,18 @@ const publicUserSelect = {
   createdAt: true,
 } satisfies Prisma.UserSelect;
 
+export type PublicUser = Prisma.UserGetPayload<{ select: typeof publicUserSelect }>;
+
+export const accountLookup = {
+  findId(userId: string) {
+    return prisma.user.findUnique({ where: { id: userId }, select: { id: true } });
+  },
+
+  findProfile(userId: string) {
+    return prisma.user.findUnique({ where: { id: userId }, select: publicUserSelect });
+  },
+};
+
 // Register user
 
 export async function registerUser(
@@ -117,27 +129,4 @@ export async function loginUser(
       createdAt: user.createdAt,
     },
   };
-}
-
-// Get authenticated user profile
-
-export async function getUserProfile(
-  userId: string
-) {
-  const user = await prisma.user.findUnique({
-    where: {
-      id: userId,
-    },
-
-    select: publicUserSelect,
-  });
-
-  if (!user) {
-    throw new AuthError(
-      "User account unavailable",
-      401
-    );
-  }
-
-  return user;
 }

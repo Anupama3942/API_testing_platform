@@ -1,0 +1,15 @@
+# Changelog
+
+## Unreleased
+
+- Repository foundation with project documentation, agent guidance, and CI configuration. GitHub-hosted verification is pending a workflow run.
+- Scoped Vite DevTools to the development server so production builds produce artifacts and exit.
+- Pinned Prisma CLI and Client to 6.19.3 and scoped Effect and DeepmergeTS security overrides to Prisma’s configuration package. See [ADR 0002](docs/adr/0002-prisma-dependency-security-remediation.md).
+- Require a valid expiry and UUID subject on protected requests, reject tokens for deleted accounts, and send `Cache-Control: no-store` on auth and monitor responses.
+
+## University MVP baseline — Days 01–04
+
+- Day 01 introduced project setup and the health API and frontend health view.
+- Day 02 added the PostgreSQL schema and initial Prisma migration.
+- Day 03 added registration, login, JWT authentication, and the authenticated profile endpoint.
+- Day 04 added authenticated, owner-scoped monitor creation, listing, retrieval, updates, and deletion. The backend integration suite covers these operations against local PostgreSQL. See the [Day 04 guide](docs/day-04-monitor-management.md).
