@@ -1,6 +1,6 @@
 # Frontend Development Instructions
 
-Apply the [root instructions](../AGENTS.md). The current UI displays API and database health. Dashboard and monitor screens are planned.
+Apply the [root instructions](../AGENTS.md). The current UI provides authentication and a read-only dashboard. Monitor editing screens are planned.
 
 ## Technology
 
@@ -36,7 +36,7 @@ Organize code into reusable components, pages, hooks, services, types and utilit
 
 - Centralize API communication.
 - Use typed request and response models.
-- Use a public Vite API base URL when implementing centralized API configuration. The current health probes use hardcoded loopback URLs.
+- Use the centralized API client and the configured public `VITE_API_BASE_URL` origin for all API calls.
 - Handle loading, success, empty and error states.
 - Handle expired authentication appropriately.
 - Do not expose backend secrets.
@@ -44,7 +44,7 @@ Organize code into reusable components, pages, hooks, services, types and utilit
 ## Authentication
 
 - Follow the approved authentication architecture.
-- Do not introduce persistent token storage without review.
+- Keep access tokens in memory. Preserve session cancellation and stale-response protection.
 - Never treat frontend route protection as a replacement for backend authorization.
 
 ## Testing

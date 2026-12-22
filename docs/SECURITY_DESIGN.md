@@ -35,7 +35,9 @@ sequenceDiagram
 
 The guard verifies credentials before doing any account lookup. It adds one indexed read for each valid monitor request and selects only the account ID. For `/api/auth/me` the guard loads the public profile in one read and passes it to the controller. Request-local identity is set only after the account is found, and no cross-request account cache is used. Failed lookups return a generic `500` and log a fixed message. Monitor row queries still use the verified owner and monitor ID to prevent insecure direct object references (IDOR). Strict schemas reject server-managed fields, and missing and non-owned monitors remain indistinguishable in the API response.
 
-Tokens are bearer credentials. Account deletion blocks future protected requests when the account lookup observes the deletion. A request that has already passed the guard can continue; ownership checks and database constraints still apply, and concurrent deletion can change its outcome. The MVP has no refresh flow or way to revoke an individual token for an existing account. Browser token storage and expiration UX require review before frontend auth lands.
+Tokens are bearer credentials. Account deletion blocks future protected requests when the account lookup observes the deletion. A request that has already passed the guard can continue; ownership checks and database constraints still apply, and concurrent deletion can change its outcome. The MVP has no refresh flow or way to revoke an individual token for an existing account.
+
+The frontend keeps its access token in memory and verifies the public profile before committing the session. Reload, sign-out, client-observed expiry, and a protected `401` clear the session and discard protected data. The client only uses Bearer headers for approved protected requests on the validated API origin, rejects redirects, and avoids credential storage. The browser expiry timer is a UI mechanism; backend JWT and ownership checks remain authoritative. In-memory tokens can still be exposed by script execution in the app's origin.
 
 ## Sensitive response caching
 

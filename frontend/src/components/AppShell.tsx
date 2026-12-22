@@ -1,0 +1,51 @@
+import { useRef, useState } from "react";
+import type { ReactNode } from "react";
+import { useAuth } from "../auth/auth-context";
+import Brand from "./Brand";
+import Icon from "./Icon";
+
+export default function AppShell({ children, name }: { children: ReactNode; name: string }) {
+  const { signOut } = useAuth();
+  const [expanded, setExpanded] = useState(false);
+  const menuButton = useRef<HTMLButtonElement>(null);
+
+  function closeMenu() {
+    setExpanded(false);
+    menuButton.current?.focus();
+  }
+
+  return (
+    <div className="app-shell">
+      <a className="skip-link" href="#main-content">Skip to content</a>
+      <header className="app-header">
+        <div className="header-leading">
+          <button className="button menu-toggle" type="button" ref={menuButton}
+            aria-expanded={expanded} aria-controls="workspace-sidebar"
+            aria-label={expanded ? "Close navigation" : "Open navigation"}
+            onClick={() => setExpanded((open) => !open)}
+            onKeyDown={(event) => { if (event.key === "Escape" && expanded) closeMenu(); }}>
+            <Icon name={expanded ? "close" : "menu"} />
+          </button>
+          <span className="header-label">API Monitoring</span>
+        </div>
+        <div className="header-account">
+          <span className="header-user">{name}</span>
+          <button type="button" className="button button-secondary" onClick={signOut}>
+            <Icon name="logout" /> Sign out
+          </button>
+        </div>
+      </header>
+      <aside className="sidebar" id="workspace-sidebar" data-open={expanded}
+        onKeyDown={(event) => { if (event.key === "Escape" && expanded) closeMenu(); }}>
+        <div className="sidebar-brand"><Brand /></div>
+        <nav aria-label="Dashboard sections" className="sidebar-nav">
+          <a href="#overview" aria-current="page" onClick={() => setExpanded(false)}><Icon name="overview" /> Overview</a>
+          <a href="#recent-monitors" onClick={() => setExpanded(false)}><Icon name="list" /> Recent monitors</a>
+          <a href="#system-health" onClick={() => setExpanded(false)}><Icon name="pulse" /> System health</a>
+          <a href="#account" onClick={() => setExpanded(false)}><Icon name="user" /> Account</a>
+        </nav>
+      </aside>
+      <main className="dashboard-main" id="main-content" tabIndex={-1}>{children}</main>
+    </div>
+  );
+}

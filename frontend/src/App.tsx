@@ -1,71 +1,52 @@
+import { BrowserRouter, Navigate, Outlet, Route, Routes } from "react-router";
 import "./App.css";
-import DatabaseStatus from "./components/DatabaseStatus";
-import { useHealthCheck } from "./hooks/useHealthCheck";
+import { apiOrigin } from "./api/client";
+import AuthProvider from "./auth/AuthProvider";
+import RequireAuth from "./auth/RequireAuth";
+import { useAuth } from "./auth/auth-context";
+import Brand from "./components/Brand";
+import AuthPage from "./pages/AuthPage";
+import DashboardPage from "./pages/DashboardPage";
+import NotFoundPage from "./pages/NotFoundPage";
 
-interface HealthResponse {
-  status: string;
-  service: string;
-  version: string;
-  timestamp: string;
+function HomeRedirect() {
+  const { state } = useAuth();
+  return <Navigate to={state.status === "signed-in" ? "/dashboard" : "/login"} replace />;
 }
 
-function App() {
-  const { state, retry } = useHealthCheck<HealthResponse>(
-    "http://127.0.0.1:5000/api/health"
-  );
-  const loading = state.status === "loading";
-  const health = state.status === "success" ? state.data : null;
+function SignedOutRoutes() {
+  const { state } = useAuth();
+  return state.status === "signed-in" ? <Navigate to="/dashboard" replace /> : <Outlet />;
+}
 
+export default function App() {
   return (
-    <main className="container">
-      <p className="subtitle">
-        PERSONAL PROJECT — V0.1.0
-      </p>
-
-      <h1>API Monitoring Platform</h1>
-
-      <p>Monitor API availability and performance.</p>
-
-      <section className="status-card">
-        <h2>Backend Health Check</h2>
-
-        {loading && <p>Checking server...</p>}
-
-        {state.status === "error" && (
-          <p className="offline">Unable to connect to backend server</p>
-        )}
-
-        {health && (
-          <>
-            <p className="online">
-              ● Server Status: {health.status}
-            </p>
-
-            <p>Service: {health.service}</p>
-
-            <p>Version: {health.version}</p>
-
-            <p>
-              Last Checked:{" "}
-              {new Date(
-                health.timestamp
-              ).toLocaleString()}
-            </p>
-          </>
-        )}
-
-        <button
-          onClick={retry}
-          disabled={loading}
-        >
-          {loading ? "Checking..." : "Check Again"}
-        </button>
-      </section>
-
-      <DatabaseStatus />
-      
-    </main>
+    <BrowserRouter>
+      {apiOrigin === null ? (
+        <div className="auth-layout">
+          <header className="public-header"><Brand /></header>
+          <main className="auth-main">
+            <section className="auth-panel">
+              <h1>API setup required</h1>
+              <p className="auth-caption">Set <code>VITE_API_BASE_URL</code> in your frontend environment, then restart Vite or rebuild the app.</p>
+            </section>
+          </main>
+        </div>
+      ) : (
+        <AuthProvider>
+          <Routes>
+            <Route path="/" element={<HomeRedirect />} />
+            <Route element={<SignedOutRoutes />}>
+              <Route path="/login" element={<AuthPage mode="login" key="login" />} />
+              <Route path="/register" element={<AuthPage mode="register" key="register" />} />
+            </Route>
+            <Route element={<RequireAuth />}>
+              <Route path="/dashboard" element={<DashboardPage />} />
+            </Route>
+            <Route path="*" element={<NotFoundPage />} />
+          </Routes>
+        </AuthProvider>
+      )}
+    </BrowserRouter>
   );
 }
-
-export default App;
