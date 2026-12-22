@@ -10,7 +10,7 @@ The dashboard, authentication UI, monitor screens, scheduled monitoring, uptime 
 
 ## Stack and architecture
 
-React, TypeScript, and Vite run in the browser. Node.js and Express serve the REST API. Zod validates inputs, bcryptjs hashes passwords, and JWTs authenticate protected routes. Prisma 6.19.0 connects the API to PostgreSQL. Frontend and backend each have their own lockfile and commands. See the [architecture diagrams](docs/ARCHITECTURE.md) and [stack ADR](docs/adr/0001-technology-stack.md).
+React, TypeScript, and Vite run in the browser. Node.js and Express serve the REST API. Zod validates inputs, bcryptjs hashes passwords, and JWTs authenticate protected routes. Prisma 6.19.3 connects the API to PostgreSQL. Frontend and backend each have their own lockfile and commands. See the [architecture diagrams](docs/ARCHITECTURE.md), [stack decision](docs/adr/0001-technology-stack.md), and [Prisma dependency remediation](docs/adr/0002-prisma-dependency-security-remediation.md).
 
 ## Local setup
 
@@ -28,8 +28,6 @@ Push-Location frontend
 npm ci
 Pop-Location
 ```
-
-Some generated backend dependencies are still tracked. A local `npm ci` may show dependency-file changes in Git. Keep those changes out of feature work until the [separate cleanup](docs/TECHNICAL_DEBT.md) lands.
 
 Fill in the local values in `backend/.env`. Use local databases and a unique, randomly generated JWT signing secret of at least 64 characters. Keep the signing secret and database credentials out of source, screenshots, and logs.
 
@@ -56,7 +54,7 @@ Open two terminals. Run `npm run dev` from `backend` and `frontend` respectively
 
 | Location | Command | Purpose |
 | --- | --- | --- |
-| `backend` | `npm run build` | Compile the API before using `npm start`. |
+| `backend` | `npm run build` | Run `npx prisma generate` after installing dependencies, then build the API before using `npm start`. |
 | `backend` | `npm test` | Run the integration suite against a migrated, isolated loopback PostgreSQL database. |
 | `frontend` | `npm run build` | Type-check and build the UI. |
 | `frontend` | `npm run lint` | Run ESLint. |

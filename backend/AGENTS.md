@@ -40,7 +40,8 @@ Routes → Middleware → Controllers → Validators → Services → Prisma →
 ## Database Standards
 
 - Reuse the existing Prisma Client.
-- Preserve Prisma 6.19.0 compatibility.
+- Keep the Prisma CLI and Client on matching versions. The current pins and scoped security overrides are documented in [ADR 0002](../docs/adr/0002-prisma-dependency-security-remediation.md).
+- Generate Prisma Client explicitly after installation and before running the build or integration tests.
 - Use explicit field selection where appropriate.
 - Use transactions when atomic operations are required.
 - Review cascade deletion behavior.
@@ -63,8 +64,9 @@ Test successful operations, invalid input, missing authentication, resource owne
 
 Run applicable commands:
 
-- `npm run build`
+- `npx prisma generate`
 - `npx prisma validate`
+- `npm run build`
 - `npx prisma migrate status` against the intended local database when relevant
 - `npm test` against a migrated, isolated local PostgreSQL database
 

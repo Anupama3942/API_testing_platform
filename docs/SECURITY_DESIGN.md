@@ -34,7 +34,7 @@ Day 04 validates and stores HTTP(S) URLs without sending requests to them. Only 
 
 - Keep real environment files ignored and use placeholders in tracked examples. Provision unique private signing material per environment. Treat all `VITE_` values as public.
 - Local development uses HTTP on loopback. Require HTTPS for externally accessible clients and APIs, a deliberate CORS allowlist, and least-privilege database access before deployment.
-- Review npm audit and Dependabot output. The backend Prisma advisory chain is tracked as existing debt. Audit failures at high severity block the workflow pending review.
+- Review npm audit and Dependabot output. Prisma CLI and Client are pinned to 6.19.3, with patched Effect and DeepmergeTS versions scoped to `@prisma/config@6.19.3`. Review the overrides whenever Prisma changes its dependency pins or a new advisory affects them. The workflow continues to block on high or critical audit findings. See [ADR 0002](adr/0002-prisma-dependency-security-remediation.md).
 
 ## Logging, retention, and recovery
 
