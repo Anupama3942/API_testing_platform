@@ -228,13 +228,14 @@ test("debounces search, combines filters and discards superseded results", async
   expect(requests.some(({ query }) => query.has("search"))).toBe(false);
   await page.clock.runFor(1);
   await expect.poll(() => requests.some(({ query }) => query.get("search") === "Alpha")).toBe(true);
+  await page.clock.resume();
   await search.fill("Beta");
-  await page.clock.runFor(300);
+  await expect.poll(() => requests.some(({ query }) => query.get("search") === "Beta")).toBe(true);
   await page.getByLabel("Stored status", { exact: true }).selectOption("DOWN");
   await page.getByLabel("Activity", { exact: true }).selectOption("false");
-  await expect(page.getByRole("table", { name: "Configured monitors" })).toContainText("Beta Worker");
-  expect(requests.some(({ query }) => ["Beta", "DOWN", "false", "1"].every((value, index) =>
+  await expect.poll(() => requests.some(({ query }) => ["Beta", "DOWN", "false", "1"].every((value, index) =>
     query.get(["search", "status", "isActive", "page"][index]) === value))).toBe(true);
+  await expect(page.getByRole("table", { name: "Configured monitors" })).toContainText("Beta Worker");
   slow.open();
   await finished.promise;
   await expect(page.getByText("Outdated Alpha")).toHaveCount(0);

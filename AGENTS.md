@@ -12,7 +12,7 @@
 
 Build a secure, maintainable API monitoring platform that allows authenticated users to configure authorized API endpoints, monitor availability, analyze response times, manage incidents and receive notifications.
 
-The current baseline includes the health UI and APIs, Prisma/PostgreSQL, account authentication, and Day 04 Monitor CRUD. Use the [roadmap](docs/DEVELOPMENT_ROADMAP.md) for planned work and the [testing strategy](docs/TESTING_STRATEGY.md) for verification. Record implementation and test results independently.
+The current baseline includes the health UI and APIs, Prisma/PostgreSQL, account authentication, Monitor Management, and the Day 07 controlled worker. Use the [roadmap](docs/DEVELOPMENT_ROADMAP.md) for planned work and the [testing strategy](docs/TESTING_STRATEGY.md) for verification. Record implementation and test results independently.
 
 ## 3. Technology Stack
 

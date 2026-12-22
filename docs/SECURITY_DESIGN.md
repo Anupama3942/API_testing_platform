@@ -45,7 +45,9 @@ The API sets `Cache-Control: no-store` on the auth and monitor route scopes befo
 
 ## Outbound monitoring
 
-Day 04 validates and stores HTTP(S) URLs without sending requests to them. Only owned or explicitly authorized endpoints may be monitored. Before adding the engine, enforce an approved destination policy on resolved addresses at connection time, validate redirect destinations or disable redirects, and prevent DNS rebinding from bypassing the check. Restrict egress and enforce bounded request duration, response size, redirect count, and concurrency. Exclude ambient credentials and sensitive headers from outbound requests. See the [OWASP SSRF prevention guide](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html).
+Day 04 validates and stores HTTP(S) URLs without sending requests to them. Only owned or explicitly authorized endpoints may be monitored. Before adding a real transport, enforce an approved destination policy on resolved addresses at connection time, disable redirects, and prevent DNS rebinding from bypassing the check. Restrict egress and bound request duration, response size, and concurrency. Exclude ambient credentials and sensitive headers from outbound requests. See the [OWASP SSRF prevention guide](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html).
+
+Day 07 enforces separate operator grants for exact synthetic destinations and defaults to disabled. The canned transport has no resolver or HTTP client and receives neither destination data nor credentials. A real transport requires separate approval, verified connection-time destination checks, isolated default-deny egress, and independent controlled-fixture verification. [Day 07 worker configuration](day-07-monitoring-engine.md#operator-configuration)
 
 ## Secrets, transport, and dependencies
 

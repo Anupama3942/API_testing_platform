@@ -1,6 +1,7 @@
 import { MonitorStatus, Prisma } from "@prisma/client";
 
 import prisma from "../config/database";
+import { monitorChanges } from "../monitoring/monitor-changes";
 import type {
   CreateMonitorInput,
   ListMonitorsInput,
@@ -46,6 +47,10 @@ export function getMonitor(userId: string, id: string) {
 }
 
 export async function updateMonitor(userId: string, id: string, input: UpdateMonitorInput) {
+  return monitorChanges.exclusive(id, () => updateOwnedMonitor(userId, id, input));
+}
+
+async function updateOwnedMonitor(userId: string, id: string, input: UpdateMonitorInput) {
   const where = { id, userId };
   const { name, url, method, interval, timeout, expectedStatus, isActive } = input;
   const attempts = 3;
@@ -53,24 +58,31 @@ export async function updateMonitor(userId: string, id: string, input: UpdateMon
   for (let attempt = 1; ; attempt++) {
     try {
       // Compare and update together so concurrent edits cannot use a stale baseline.
-      return await prisma.$transaction(async (tx) => {
+      const { monitor, invalidate } = await prisma.$transaction(async (tx) => {
         const current = await tx.monitor.findUniqueOrThrow({
           where,
-          select: { url: true, method: true, timeout: true, expectedStatus: true },
+          select: { url: true, method: true, timeout: true, expectedStatus: true, interval: true, isActive: true },
         });
         const changedCheck = (url !== undefined && url !== current.url) ||
           (method !== undefined && method !== current.method) ||
           (timeout !== undefined && timeout !== current.timeout) ||
           (expectedStatus !== undefined && expectedStatus !== current.expectedStatus);
 
-        return tx.monitor.update({
+        const monitor = await tx.monitor.update({
           where,
           data: {
             name, url, method, interval, timeout, expectedStatus, isActive,
             status: changedCheck ? MonitorStatus.PENDING : undefined,
           },
         });
+        return {
+          monitor,
+          invalidate: changedCheck || (interval !== undefined && interval !== current.interval) ||
+            (isActive !== undefined && isActive !== current.isActive),
+        };
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+      if (invalidate) monitorChanges.invalidate(id);
+      return monitor;
     } catch (error) {
       const writeConflict = error instanceof Prisma.PrismaClientKnownRequestError &&
         error.code === "P2034";
@@ -82,5 +94,9 @@ export async function updateMonitor(userId: string, id: string, input: UpdateMon
 }
 
 export function deleteMonitor(userId: string, id: string) {
-  return prisma.monitor.delete({ where: { id, userId }, select: { id: true } });
+  return monitorChanges.exclusive(id, async () => {
+    const deleted = await prisma.monitor.delete({ where: { id, userId }, select: { id: true } });
+    monitorChanges.invalidate(id);
+    return deleted;
+  });
 }

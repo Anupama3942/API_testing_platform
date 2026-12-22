@@ -9,6 +9,8 @@ const envSchema = z.object({
   JWT_SECRET: z.string().min(64),
 
   JWT_EXPIRES_IN: z.enum(["15m", "30m", "1h"]).default("1h"),
+  MONITORING_MODE: z.string().default("off"),
+  MONITORING_GRANTS_JSON: z.string().default(""),
 });
 
 const result = envSchema.safeParse(process.env);

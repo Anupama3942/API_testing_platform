@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added a default-disabled scheduler, operator-approved simulated checks, and atomic status and check history persistence. Live outbound transport remains disabled.
+
 - Added the protected Monitor Management workspace with configuration CRUD, activity controls, server-side search and pagination, and confirmed dashboard refresh. Added responsive overview cards and password visibility controls.
 
 - Added light-theme registration, sign-in, protected overview, and not-found screens. The overview reads real account, monitor, and health data. Access tokens remain in memory.
