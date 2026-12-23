@@ -1,6 +1,6 @@
 import { Prisma } from "@prisma/client";
 
-import prisma from "../config/database";
+import { queryDatabase } from "../config/database";
 
 import {
   hashPassword,
@@ -37,11 +37,11 @@ export type PublicUser = Prisma.UserGetPayload<{ select: typeof publicUserSelect
 
 export const accountLookup = {
   findId(userId: string) {
-    return prisma.user.findUnique({ where: { id: userId }, select: { id: true } });
+    return queryDatabase((db) => db.user.findUnique({ where: { id: userId }, select: { id: true } }));
   },
 
   findProfile(userId: string) {
-    return prisma.user.findUnique({ where: { id: userId }, select: publicUserSelect });
+    return queryDatabase((db) => db.user.findUnique({ where: { id: userId }, select: publicUserSelect }));
   },
 };
 
@@ -55,7 +55,7 @@ export async function registerUser(
   );
 
   try {
-    const user = await prisma.user.create({
+    const user = await queryDatabase((db) => db.user.create({
       data: {
         name: input.name,
         email: input.email,
@@ -63,7 +63,7 @@ export async function registerUser(
       },
 
       select: publicUserSelect,
-    });
+    }));
 
     return user;
 
@@ -88,11 +88,11 @@ export async function registerUser(
 export async function loginUser(
   input: LoginInput
 ) {
-  const user = await prisma.user.findUnique({
+  const user = await queryDatabase((db) => db.user.findUnique({
     where: {
       email: input.email,
     },
-  });
+  }));
 
   if (!user) {
     throw new AuthError(

@@ -4,10 +4,11 @@ import type { CheckRepository } from "../src/monitoring/check-repository";
 import { runCheck, simulatedTransport } from "../src/monitoring/check-runner";
 import type { Candidate, ControlledTransport, Diagnostic } from "../src/monitoring/contracts";
 import { readDestinationPolicy } from "../src/monitoring/destination-policy";
-import { MonitorChanges } from "../src/monitoring/monitor-changes";
+import { MonitorChanges, MonitorWriteError } from "../src/monitoring/monitor-changes";
 import { MonitoringScheduler } from "../src/monitoring/scheduler";
 import { createShutdown } from "../src/monitoring/shutdown";
-import { deferred, flush, TestClock } from "./monitoring-test-clock";
+import { connectMonitoringDatabase, verifySimulationDatabase } from "../src/monitoring/simulation-isolation";
+import { deferred, flush, TestClock, waitForEvent } from "./monitoring-test-clock";
 
 function id(n: number) {
   return `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -30,18 +31,25 @@ function scheduler(
 ) {
   const events: Diagnostic[] = [];
   const saved: string[] = [];
+  const changes = new MonitorChanges(clock);
   const policy = readDestinationPolicy(JSON.stringify(approved.map((row) => grant(row, 200 + Number(row.id.slice(-2))))));
   assert.ok(policy);
   const worker = new MonitoringScheduler({
-    clock, transport, policy, changes: new MonitorChanges(), report: (event) => events.push(event),
+    clock, transport, policy, changes, report: (event) => events.push(event),
     repository: {
       candidates: async () => rows,
       isCurrent: async () => true,
-      save: async (row) => { saved.push(row.id); return "saved"; },
+      reconcile: async () => undefined,
+      save: async (row) => {
+        saved.push(row.id);
+        const stored = rows.find(({ id }) => id === row.id);
+        if (stored) stored.latestCheck = new Date(clock.wallTime());
+        return "saved";
+      },
       ...overrides,
     },
   });
-  return { worker, events, saved };
+  return { worker, events, saved, changes };
 }
 
 test("synthetic grants fail closed on invalid configuration, mismatched ownership, and changed destinations", () => {
@@ -190,7 +198,10 @@ test("uncertain persistence is reported without retrying the transport or write"
   const attempts: string[] = [];
   let requests = 0;
   const { worker, events } = scheduler([candidate(1)], clock, {
-    async save(_row, attemptId) { attempts.push(attemptId); return "unconfirmed"; },
+    async save(_row, attemptId) {
+      attempts.push(attemptId);
+      throw new MonitorWriteError("MONITOR_WRITE_UNCONFIRMED");
+    },
   }, { async check() { requests++; return 200; } });
   worker.start();
   for (let i = 0; i < 3; i++) {
@@ -224,7 +235,7 @@ test("shutdown is idempotent and disconnects only after the worker and HTTP drai
   assert.deepEqual(steps, ["stop", "close", "disconnect"]);
 });
 
-test("shutdown bounds stuck work and a stuck Prisma disconnect", async () => {
+test("shutdown does not disconnect Prisma if work has not drained", async () => {
   const clock = new TestClock();
   const steps: string[] = [];
   const stuck = deferred<void>();
@@ -239,8 +250,227 @@ test("shutdown bounds stuck work and a stuck Prisma disconnect", async () => {
   await flush();
   clock.advance(5000);
   await flush();
-  assert.deepEqual(steps, ["force", "SHUTDOWN_DEADLINE", "disconnect"]);
+  assert.deepEqual(steps, ["force", "SHUTDOWN_DEADLINE"]);
+  assert.equal(await finished, false);
+  stuck.resolve();
+});
+
+test("shutdown bounds Prisma disconnect after work drains", async () => {
+  const clock = new TestClock();
+  const steps: string[] = [];
+  const stuck = deferred<void>();
+  const stop = createShutdown({
+    stopWorker: async () => {},
+    closeHttp: async () => {},
+    forceHttp: () => steps.push("force"),
+    disconnect: () => stuck.promise,
+    report: (event) => steps.push(event),
+  }, clock);
+  const finished = stop();
+  await flush();
   clock.advance(2000);
   assert.equal(await finished, false);
-  assert.equal(steps.at(-1), "DISCONNECT_FAILED");
+  assert.deepEqual(steps, ["DISCONNECT_FAILED"]);
+  stuck.resolve();
+});
+
+test("shortening the interval from 3600 to 60 seconds uses the persisted check", async () => {
+  const clock = new TestClock();
+  const row = { ...candidate(1), interval: 3600 };
+  const { worker, saved, changes } = scheduler([row], clock);
+  try {
+    worker.start();
+    clock.advance(5000);
+    await flush();
+    assert.deepEqual(saved, [row.id]);
+    row.interval = 60;
+    changes.invalidate(row.id);
+    for (let i = 0; i < 11; i++) {
+      clock.advance(5000);
+      await flush();
+    }
+    clock.advance(4999);
+    await flush();
+    assert.deepEqual(saved, [row.id]);
+    clock.advance(1);
+    await flush();
+    assert.deepEqual(saved, [row.id, row.id]);
+  } finally {
+    await worker.stop();
+  }
+});
+
+test("editing settings discards failure backoff and late reconciliation cannot reinstate it", async () => {
+  const clock = new TestClock();
+  const row = candidate(1);
+  const reconcile = deferred<"absent">();
+  let writes = 0;
+  const { worker, changes } = scheduler([row], clock, {
+    async save() {
+      writes++;
+      if (writes <= 2) throw new Error("unavailable");
+      if (writes === 3) throw new MonitorWriteError("MONITOR_WRITE_UNCONFIRMED");
+      row.latestCheck = new Date(clock.wallTime());
+      return "saved";
+    },
+    reconcile: () => reconcile.promise,
+  });
+  try {
+    worker.start();
+    for (let tick = 0; tick < 2; tick++) { clock.advance(5000); await flush(); }
+    assert.equal(writes, 2);
+    clock.advance(5000);
+    await flush();
+    assert.equal(writes, 2);
+    changes.invalidate(row.id);
+    clock.advance(5000);
+    await flush();
+    assert.equal(writes, 3);
+    assert.equal(changes.isQuarantined(row.id), true);
+    clock.advance(5000);
+    await flush();
+    changes.invalidate(row.id);
+    reconcile.resolve("absent");
+    await flush();
+    assert.equal(writes, 4);
+  } finally {
+    reconcile.resolve("absent");
+    await worker.stop();
+  }
+});
+
+test("coordination bounds active work, two waiters per key, and sixteen total waiters", async () => {
+  const clock = new TestClock();
+  const gate = new MonitorChanges(clock);
+  const held = deferred<void>();
+  const entered: number[] = [];
+  const active = Array.from({ length: 4 }, (_, n) => gate.exclusive(id(n), async () => {
+    entered.push(n);
+    await held.promise;
+  }));
+  const enqueue = (key: string) => gate.exclusive(key, async () => {}).catch((error: unknown) => error);
+  const queued = [enqueue(id(0)), enqueue(id(0))];
+  try {
+    await flush();
+    assert.deepEqual(entered, [0, 1, 2, 3]);
+    assert.equal(gate.saturated, true);
+    await assert.rejects(gate.exclusive(id(0), async () => assert.fail()), { code: "MONITOR_BUSY" });
+    for (let n = 4; n < 18; n++) queued.push(enqueue(id(n)));
+    await assert.rejects(gate.exclusive(id(25), async () => assert.fail()), { code: "MONITOR_BUSY" });
+    clock.advance(249);
+    assert.equal(gate.saturated, true);
+    clock.advance(1);
+    for (const error of await Promise.all(queued)) {
+      assert.ok(error instanceof MonitorWriteError && error.code === "MONITOR_BUSY");
+    }
+  } finally {
+    clock.advance(250);
+    held.resolve();
+    await Promise.allSettled([...active, ...queued]);
+  }
+});
+
+test("cancelling queued work removes it without releasing an active write", async () => {
+  const clock = new TestClock();
+  const gate = new MonitorChanges(clock);
+  const held = deferred<void>();
+  const signal = new AbortController();
+  const active = gate.exclusive(id(1), () => held.promise, signal.signal);
+  const waiter = new AbortController();
+  const cancelled = assert.rejects(gate.exclusive(id(1), async () => assert.fail(), waiter.signal),
+    { code: "MONITOR_BUSY" });
+  const ran: string[] = [];
+  const queued = gate.exclusive(id(1), async () => { ran.push("first"); });
+  let subsequent: Promise<void> | undefined;
+  try {
+    await flush();
+    waiter.abort();
+    signal.abort();
+    await cancelled;
+    subsequent = gate.exclusive(id(1), async () => { ran.push("second"); });
+    assert.deepEqual(ran, []);
+    held.resolve();
+    await Promise.all([queued, subsequent]);
+    assert.deepEqual(ran, ["first", "second"]);
+  } finally {
+    held.resolve();
+    await Promise.allSettled([active, queued, cancelled, subsequent]);
+  }
+});
+
+test("preflight capacity is released only after the admitted reads finish", async () => {
+  const changes = new MonitorChanges();
+  const held = deferred<void>();
+  const active = Array.from({ length: 4 }, () => changes.preflight(() => held.promise));
+  try {
+    await assert.rejects(changes.preflight(async () => assert.fail()), { code: "MONITOR_BUSY" });
+    held.resolve();
+    await Promise.all(active);
+    assert.equal(await changes.preflight(async () => "read"), "read");
+  } finally {
+    held.resolve();
+    await Promise.allSettled(active);
+  }
+});
+
+test("four uncertain transactions pause admission until database reconciliation frees a slot", async () => {
+  const clock = new TestClock();
+  const row = candidate(5);
+  const { worker, saved, changes } = scheduler([row], clock);
+  let ended = false;
+  try {
+    for (let n = 1; n <= 4; n++) {
+      await assert.rejects(changes.exclusive(id(n), async () => {
+        throw new MonitorWriteError("MONITOR_WRITE_UNCONFIRMED", async () => n === 1 && ended);
+      }), { code: "MONITOR_WRITE_UNCONFIRMED" });
+    }
+    worker.start();
+    clock.advance(5000);
+    await flush();
+    assert.deepEqual(saved, []);
+    ended = true;
+    clock.advance(5000);
+    await flush();
+    assert.deepEqual(saved, [row.id]);
+    assert.equal(changes.isQuarantined(id(2)), true);
+  } finally {
+    await worker.stop();
+  }
+});
+
+test("bounded reconciliation retains an unconfirmed key when proof never arrives", async () => {
+  const changes = new MonitorChanges();
+  let attempts = 0;
+  await assert.rejects(changes.exclusive(id(1), async () => {
+    throw new MonitorWriteError("MONITOR_WRITE_UNCONFIRMED", async () => {
+      attempts++;
+      return false;
+    });
+  }), { code: "MONITOR_WRITE_UNCONFIRMED" });
+  for (let n = 0; n < 6; n++) await changes.reconcile();
+  assert.equal(attempts, 3);
+  assert.equal(changes.isQuarantined(id(1)), true);
+  await assert.rejects(changes.exclusive(id(1), async () => assert.fail()), { code: "MONITOR_BUSY" });
+});
+
+test("a missing event fails at its deadline with a descriptive message", async () => {
+  const clock = new TestClock();
+  let failed = false;
+  const result = waitForEvent(deferred<void>().promise, "fixture transport start", 100, clock)
+    .catch((error: unknown) => { failed = true; throw error; });
+  const expected = assert.rejects(result, /Timed out waiting for fixture transport start/);
+  clock.advance(99);
+  await flush();
+  assert.equal(failed, false);
+  clock.advance(1);
+  await expected;
+  assert.equal(failed, true);
+  await waitForEvent(Promise.resolve(), "subsequent event", 100, clock);
+});
+
+test("off mode needs no simulation proof and invalid isolation configuration fails closed", async () => {
+  assert.equal(await connectMonitoringDatabase("off", {}), undefined);
+  await assert.rejects(connectMonitoringDatabase("simulated", {}), { code: "SIMULATION_ISOLATION_UNVERIFIED" });
+  await assert.rejects(verifySimulationDatabase({ DATABASE_URL: "ordinary-database" }),
+    { code: "SIMULATION_ISOLATION_UNVERIFIED" });
 });

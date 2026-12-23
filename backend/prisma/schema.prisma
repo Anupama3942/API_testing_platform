@@ -28,6 +28,12 @@ enum CheckStatus {
   DOWN
 }
 
+enum CheckSource {
+  UNKNOWN
+  SIMULATED
+  LIVE
+}
+
 enum IncidentStatus {
   OPEN
   RESOLVED
@@ -67,8 +73,9 @@ model Monitor {
   timeout        Int @default(5000)
   expectedStatus Int @default(200)
 
-  status   MonitorStatus @default(PENDING)
-  isActive Boolean       @default(true)
+  status       MonitorStatus @default(PENDING)
+  statusSource CheckSource   @default(UNKNOWN)
+  isActive     Boolean       @default(true)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -92,6 +99,7 @@ model MonitorCheck {
   monitorId String @db.Uuid
 
   status       CheckStatus
+  source       CheckSource @default(UNKNOWN)
   statusCode   Int?
   responseTime Int?
   errorMessage String?

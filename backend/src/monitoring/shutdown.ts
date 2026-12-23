@@ -30,12 +30,13 @@ export function createShutdown(cleanup: Cleanup, clock: Clock): () => Promise<bo
       if (!drained) {
         cleanup.forceHttp();
         cleanup.report("SHUTDOWN_DEADLINE");
+        return false;
       }
       const disconnected = await within(
         Promise.resolve().then(() => cleanup.disconnect()).then(() => true, () => false), clock, 2000,
       );
       if (!disconnected) cleanup.report("DISCONNECT_FAILED");
-      return drained && disconnected;
+      return disconnected;
     });
     return stopping;
   };

@@ -1,7 +1,8 @@
-import { MonitorStatus, Prisma } from "@prisma/client";
+import { CheckSource, MonitorStatus, Prisma } from "@prisma/client";
 
-import prisma from "../config/database";
-import { monitorChanges } from "../monitoring/monitor-changes";
+import { database, queryDatabase } from "../config/database";
+import { MonitorWriteError, monitorChanges } from "../monitoring/monitor-changes";
+import { boundedTransaction, monitorTransaction } from "../monitoring/monitor-transaction";
 import type {
   CreateMonitorInput,
   ListMonitorsInput,
@@ -11,12 +12,12 @@ import type {
 export function createMonitor(userId: string, input: CreateMonitorInput) {
   const { name, url, method, interval, timeout, expectedStatus, isActive } = input;
 
-  return prisma.monitor.create({
+  return queryDatabase((db) => db.monitor.create({
     data: {
       userId, name, url, method, interval, timeout, expectedStatus, isActive,
       status: MonitorStatus.PENDING,
     },
-  });
+  }));
 }
 
 export function listMonitors(userId: string, input: ListMonitorsInput) {
@@ -28,7 +29,7 @@ export function listMonitors(userId: string, input: ListMonitorsInput) {
     where.name = { contains: search.replace(/[\\%_]/g, "\\$&"), mode: "insensitive" };
   }
 
-  return prisma.$transaction(async (tx) => {
+  return database.$transaction(async (tx) => {
     const total = await tx.monitor.count({ where });
     const totalPages = Math.ceil(total / limit);
     const monitors = page <= totalPages ? await tx.monitor.findMany({
@@ -43,14 +44,50 @@ export function listMonitors(userId: string, input: ListMonitorsInput) {
 }
 
 export function getMonitor(userId: string, id: string) {
-  return prisma.monitor.findUniqueOrThrow({ where: { id, userId } });
+  return queryDatabase((db) => db.monitor.findUniqueOrThrow({ where: { id, userId } }));
 }
 
-export async function updateMonitor(userId: string, id: string, input: UpdateMonitorInput) {
-  return monitorChanges.exclusive(id, () => updateOwnedMonitor(userId, id, input));
+const mutations = new Set<Promise<unknown>>();
+
+export async function drainMonitorMutations(): Promise<void> {
+  await Promise.allSettled(mutations);
 }
 
-async function updateOwnedMonitor(userId: string, id: string, input: UpdateMonitorInput) {
+function mutate<T>(
+  userId: string, id: string, signal: AbortSignal | undefined, operation: (coordinated: boolean) => Promise<T>,
+): Promise<T> {
+  const pending = run();
+  mutations.add(pending);
+  const remove = () => { mutations.delete(pending); };
+  void pending.then(remove, remove);
+  return pending;
+
+  async function run(): Promise<T> {
+    if (!monitorChanges.enabled) return operation(false);
+    const where = { id, userId };
+    await monitorChanges.preflight(() => boundedTransaction(database, (tx) =>
+      tx.monitor.findUniqueOrThrow({ where, select: { id: true } })), signal);
+    const key = id.toLowerCase();
+    return monitorChanges.exclusive(key, async () => {
+      try {
+        return await operation(true);
+      } catch (error) {
+        if (error instanceof MonitorWriteError && error.code === "MONITOR_WRITE_UNCONFIRMED") {
+          monitorChanges.invalidate(key);
+        }
+        throw error;
+      }
+    }, signal);
+  }
+}
+
+export function updateMonitor(userId: string, id: string, input: UpdateMonitorInput, signal?: AbortSignal) {
+  return mutate(userId, id, signal, (coordinated) => updateOwnedMonitor(userId, id, input, coordinated, signal));
+}
+
+async function updateOwnedMonitor(
+  userId: string, id: string, input: UpdateMonitorInput, coordinated: boolean, signal?: AbortSignal,
+) {
   const where = { id, userId };
   const { name, url, method, interval, timeout, expectedStatus, isActive } = input;
   const attempts = 3;
@@ -58,7 +95,7 @@ async function updateOwnedMonitor(userId: string, id: string, input: UpdateMonit
   for (let attempt = 1; ; attempt++) {
     try {
       // Compare and update together so concurrent edits cannot use a stale baseline.
-      const { monitor, invalidate } = await prisma.$transaction(async (tx) => {
+      const { monitor, invalidate } = await monitorTransaction(database, id, coordinated, async (tx, willWrite) => {
         const current = await tx.monitor.findUniqueOrThrow({
           where,
           select: { url: true, method: true, timeout: true, expectedStatus: true, interval: true, isActive: true },
@@ -68,11 +105,13 @@ async function updateOwnedMonitor(userId: string, id: string, input: UpdateMonit
           (timeout !== undefined && timeout !== current.timeout) ||
           (expectedStatus !== undefined && expectedStatus !== current.expectedStatus);
 
+        willWrite();
         const monitor = await tx.monitor.update({
           where,
           data: {
             name, url, method, interval, timeout, expectedStatus, isActive,
             status: changedCheck ? MonitorStatus.PENDING : undefined,
+            statusSource: changedCheck ? CheckSource.UNKNOWN : undefined,
           },
         });
         return {
@@ -80,23 +119,27 @@ async function updateOwnedMonitor(userId: string, id: string, input: UpdateMonit
           invalidate: changedCheck || (interval !== undefined && interval !== current.interval) ||
             (isActive !== undefined && isActive !== current.isActive),
         };
-      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
-      if (invalidate) monitorChanges.invalidate(id);
+      }, { signal, serializable: true });
+      if (invalidate) monitorChanges.invalidate(id.toLowerCase());
       return monitor;
     } catch (error) {
       const writeConflict = error instanceof Prisma.PrismaClientKnownRequestError &&
         error.code === "P2034";
-      if (!writeConflict || attempt >= attempts) {
+      // Only retry a confirmed rollback. Coordinated work gets one transaction budget.
+      if (!writeConflict || coordinated || attempt >= attempts) {
         throw error;
       }
     }
   }
 }
 
-export function deleteMonitor(userId: string, id: string) {
-  return monitorChanges.exclusive(id, async () => {
-    const deleted = await prisma.monitor.delete({ where: { id, userId }, select: { id: true } });
-    monitorChanges.invalidate(id);
+export function deleteMonitor(userId: string, id: string, signal?: AbortSignal) {
+  return mutate(userId, id, signal, async (coordinated) => {
+    const deleted = await monitorTransaction(database, id, coordinated, (tx, willWrite) => {
+      willWrite();
+      return tx.monitor.delete({ where: { id, userId }, select: { id: true } });
+    }, { signal });
+    monitorChanges.invalidate(id.toLowerCase());
     return deleted;
   });
 }

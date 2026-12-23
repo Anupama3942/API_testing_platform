@@ -101,6 +101,11 @@ export default function MonitorsPage() {
       restoreFocus();
     } catch (error) {
       if (signal.aborted || (error instanceof ApiError && error.status === 401)) return;
+      if (error instanceof ApiError && error.monitorBusy) {
+        setNotice({ kind: "error", message: "The change did not start. Try again shortly." });
+        if (confirmation) closeConfirmation();
+        return;
+      }
       if (error instanceof ApiError && error.status === 400) {
         setNotice({ kind: "error", message: "Check the monitor configuration and try again." });
         if (confirmation) closeConfirmation();
@@ -231,7 +236,7 @@ export default function MonitorsPage() {
               setQuery((previous) => ({ ...previous, page: 1, status }));
             }}>
               <option value="">All statuses</option><option value="UP">Up</option>
-              <option value="DOWN">Down</option><option value="PENDING">Pending</option>
+              <option value="DOWN">Down</option><option value="PENDING">Not checked</option>
             </select>
           </div>
           <div className="field"><label htmlFor="monitor-activity-filter">Activity</label>

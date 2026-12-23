@@ -4,13 +4,14 @@ import { z } from "zod";
 const envSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(5000),
 
-  DATABASE_URL: z.string().min(1),
+  DATABASE_URL: z.string().min(1).optional(),
 
   JWT_SECRET: z.string().min(64),
 
   JWT_EXPIRES_IN: z.enum(["15m", "30m", "1h"]).default("1h"),
-  MONITORING_MODE: z.string().default("off"),
-  MONITORING_GRANTS_JSON: z.string().default(""),
+  MONITORING_MODE: z.enum(["off", "simulated"]).default("off"),
+}).refine((settings) => settings.MONITORING_MODE !== "off" || !!settings.DATABASE_URL, {
+  path: ["DATABASE_URL"], message: "An application database is required",
 });
 
 const result = envSchema.safeParse(process.env);

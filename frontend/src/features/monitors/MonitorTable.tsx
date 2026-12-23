@@ -1,12 +1,5 @@
 import type { MonitorRow } from "../../api/contracts";
-
-const labels = { UP: "Up", DOWN: "Down", PENDING: "Pending" };
-
-function StoredStatus({ status }: { status: MonitorRow["status"] }) {
-  return <span className={`monitor-status status-${status.toLowerCase()}`}>
-    <span className="status-dot" aria-hidden="true" />{labels[status]}
-  </span>;
-}
+import MonitorStoredStatus from "../../components/MonitorStoredStatus";
 
 export default function MonitorTable({ rows, blocked, onAction }: {
   rows: MonitorRow[];
@@ -42,11 +35,11 @@ function MonitorTableRow({ row, blocked, onAction }: {
         {row.name}
         <span className="management-mobile secondary">
           <span>{row.method} · {activity}</span>
-          <span>Stored status <StoredStatus status={row.status} /></span>
+          <span>Stored status <MonitorStoredStatus status={row.status} statusSource={row.statusSource} /></span>
         </span>
       </th>
       <td className="management-extra"><span className="method">{row.method}</span></td>
-      <td className="management-extra"><StoredStatus status={row.status} /></td>
+      <td className="management-extra"><MonitorStoredStatus status={row.status} statusSource={row.statusSource} /></td>
       <td className="management-extra">{activity}</td>
       <td>
         <details className="monitor-actions" onKeyDown={(e) => {

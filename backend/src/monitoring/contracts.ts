@@ -42,6 +42,6 @@ export type CheckOutcome =
   | { status: "DOWN"; statusCode: null; responseTime: null; errorMessage: "TIMEOUT" | "NETWORK_FAILURE" };
 
 export type Diagnostic = "DESTINATION_DENIED" | "SCAN_FAILED" | "CHECK_FAILED" |
-  "STALE_RESULT" | "PERSISTENCE_UNCONFIRMED" | "WORKER_CONFIG_INVALID" | "SHUTDOWN_DEADLINE" | "DISCONNECT_FAILED";
+  "STALE_RESULT" | "PERSISTENCE_UNCONFIRMED" | "SHUTDOWN_DEADLINE" | "DISCONNECT_FAILED";
 
 export type Report = (category: Diagnostic) => void;
