@@ -5,8 +5,9 @@ import { once } from "node:events";
 import { createServer } from "node:net";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
-import { PrismaClient } from "@prisma/client";
+import { Prisma, PrismaClient } from "@prisma/client";
 import jwt from "jsonwebtoken";
+import { databaseIdentity } from "../src/monitoring/confirmation-database";
 import { openSimulationDatabase, verifySimulationDatabase } from "../src/monitoring/simulation-isolation";
 import { deferred, waitForEvent } from "./monitoring-test-clock";
 
@@ -76,6 +77,67 @@ function socketUrl(role: string, password: string, database: string): string {
   return `postgresql://${role}:${encodeURIComponent(password)}@localhost/${database}?host=%2Frun%2Fmonitoring-simulation`;
 }
 
+for (const [label, setup, restore] of [
+  ["table UPDATE",
+    ["GRANT UPDATE ON monitoring_isolation.run_proof TO phase1_runner"],
+    ["REVOKE UPDATE ON monitoring_isolation.run_proof FROM phase1_runner"]],
+  ["column INSERT",
+    ["GRANT INSERT (run_id) ON monitoring_isolation.run_proof TO phase1_runner"],
+    ["REVOKE INSERT (run_id) ON monitoring_isolation.run_proof FROM phase1_runner"]],
+  ["column UPDATE",
+    ["GRANT UPDATE (expires_at) ON monitoring_isolation.run_proof TO phase1_runner"],
+    ["REVOKE UPDATE (expires_at) ON monitoring_isolation.run_proof FROM phase1_runner"]],
+  ["schema CREATE",
+    ["GRANT CREATE ON SCHEMA monitoring_isolation TO phase1_runner"],
+    ["REVOKE CREATE ON SCHEMA monitoring_isolation FROM phase1_runner"]],
+  ["proof table ownership",
+    ["ALTER TABLE monitoring_isolation.run_proof OWNER TO phase1_runner",
+      "REVOKE INSERT, UPDATE, DELETE, TRUNCATE, TRIGGER ON monitoring_isolation.run_proof FROM phase1_runner"],
+    ["ALTER TABLE monitoring_isolation.run_proof OWNER TO postgres",
+      "GRANT SELECT ON monitoring_isolation.run_proof TO phase1_runner"]],
+  ["proof schema ownership",
+    ["ALTER SCHEMA monitoring_isolation OWNER TO phase1_runner",
+      "REVOKE CREATE ON SCHEMA monitoring_isolation FROM phase1_runner"],
+    ["ALTER SCHEMA monitoring_isolation OWNER TO postgres",
+      "GRANT USAGE ON SCHEMA monitoring_isolation TO phase1_runner"]],
+  ["inherited proof writes",
+    ["CREATE ROLE fixture_proof_inherited NOLOGIN",
+      "GRANT UPDATE (expires_at) ON monitoring_isolation.run_proof TO fixture_proof_inherited",
+      "GRANT fixture_proof_inherited TO phase1_runner"],
+    ["REVOKE fixture_proof_inherited FROM phase1_runner", "DROP OWNED BY fixture_proof_inherited",
+      "DROP ROLE fixture_proof_inherited"]],
+  ["proof writes reachable through SET ROLE",
+    ["CREATE ROLE fixture_proof_assumable NOLOGIN",
+      "GRANT INSERT (run_id) ON monitoring_isolation.run_proof TO fixture_proof_assumable",
+      "GRANT fixture_proof_assumable TO phase1_runner WITH INHERIT FALSE"],
+    ["REVOKE fixture_proof_assumable FROM phase1_runner", "DROP OWNED BY fixture_proof_assumable",
+      "DROP ROLE fixture_proof_assumable"]],
+] as const) {
+  test(`rejects authenticated runtime credentials with ${label}`, async () => {
+    const name = "phase1_reconnect";
+    const input = { ...provisioned, SIMULATION_DB_NAME: name };
+    assert.ok(PHASE2_PROVISIONER_PASSWORD);
+    await verifySimulationDatabase(input);
+    const admin = new PrismaClient({ datasourceUrl: socketUrl("postgres", PHASE2_PROVISIONER_PASSWORD, name) });
+    try {
+      // Fixed fixture DDL. The actual verifier still connects as the unprivileged runtime login.
+      await admin.$transaction(async (tx) => {
+        for (const query of setup) await tx.$executeRawUnsafe(query);
+      });
+      await assert.rejects(verifySimulationDatabase(input), unverified);
+    } finally {
+      try {
+        await admin.$transaction(async (tx) => {
+          for (const query of restore) await tx.$executeRawUnsafe(query);
+        });
+      } finally {
+        await admin.$disconnect();
+      }
+    }
+    await verifySimulationDatabase(input);
+  });
+}
+
 test("a reconnect cannot execute on a previously verified database after its proof is revoked", async () => {
   const name = "phase1_reconnect";
   assert.ok(PHASE2_PROVISIONER_PASSWORD);
@@ -91,6 +153,49 @@ test("a reconnect cannot execute on a previously verified database after its pro
     await admin.$executeRaw`UPDATE monitoring_isolation.run_proof SET expires_at = now() + interval '10 minutes'`;
     await assert.rejects(runtime.$transaction(async () => { executed = true; }), unverified);
     assert.equal(executed, false);
+  } finally {
+    await admin.$executeRaw`UPDATE monitoring_isolation.run_proof SET expires_at = now() + interval '10 minutes'`
+      .finally(() => Promise.all([runtime.close(), admin.$disconnect()]));
+  }
+});
+
+test("a reconnect checks proof write privileges acquired since initial verification", async () => {
+  const name = "phase1_reconnect";
+  assert.ok(PHASE2_PROVISIONER_PASSWORD);
+  const input = { ...provisioned, SIMULATION_DB_NAME: name };
+  const runtime = await openSimulationDatabase(input);
+  const admin = new PrismaClient({ datasourceUrl: socketUrl("postgres", PHASE2_PROVISIONER_PASSWORD, name) });
+  try {
+    await runtime.close();
+    await admin.$executeRaw`GRANT UPDATE (expires_at) ON monitoring_isolation.run_proof TO phase1_runner`;
+    await assert.rejects(runtime.$transaction(async () => assert.fail("unverified work ran")), unverified);
+  } finally {
+    await admin.$executeRaw`REVOKE UPDATE (expires_at) ON monitoring_isolation.run_proof FROM phase1_runner`
+      .finally(() => Promise.all([runtime.close(), admin.$disconnect()]));
+  }
+  await verifySimulationDatabase(input);
+});
+
+test("dedicated confirmation binds to the disposable service and revalidates revoked proof", async () => {
+  const name = "phase1_reconnect";
+  assert.ok(PHASE2_PROVISIONER_PASSWORD);
+  const runtime = await openSimulationDatabase({ ...provisioned, SIMULATION_DB_NAME: name });
+  const admin = new PrismaClient({ datasourceUrl: socketUrl("postgres", PHASE2_PROVISIONER_PASSWORD, name) });
+  try {
+    const identity = await runtime.$transaction((tx) => databaseIdentity((sql) => tx.$queryRaw(sql)));
+    assert.ok(identity);
+    const state = await runtime.confirm(identity, async (query) => {
+      const [row] = await query<{ readOnly: string }>(Prisma.sql`
+        SELECT pg_catalog.current_setting('transaction_read_only') AS "readOnly"`);
+      return row.readOnly;
+    });
+    assert.equal(state, "on");
+    assert.equal(await runtime.confirm("different service", async () => assert.fail("different database accepted")), undefined);
+    await admin.$executeRaw`UPDATE monitoring_isolation.run_proof SET expires_at = now() - interval '1 minute'`;
+    assert.equal(await runtime.confirm(identity, async () => assert.fail("revoked proof accepted")), undefined);
+    await admin.$executeRaw`UPDATE monitoring_isolation.run_proof SET expires_at = now() + interval '10 minutes'`;
+    assert.equal(await runtime.confirm(identity, async () => assert.fail("rejected proof was forgotten")), undefined);
+    await assert.rejects(runtime.$transaction(async () => assert.fail("Prisma accepted proof rejected by pg")), unverified);
   } finally {
     await admin.$executeRaw`UPDATE monitoring_isolation.run_proof SET expires_at = now() + interval '10 minutes'`
       .finally(() => Promise.all([runtime.close(), admin.$disconnect()]));

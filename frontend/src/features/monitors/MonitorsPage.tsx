@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ApiError } from "../../api/client";
 import type { MonitorFields, MonitorQuery, MonitorRow } from "../../api/contracts";
 import { useAuth } from "../../auth/auth-context";
@@ -32,6 +32,7 @@ export default function MonitorsPage() {
   const heading = useRef<HTMLHeadingElement>(null);
   const panelHeading = useRef<HTMLHeadingElement>(null);
   const trigger = useRef<HTMLElement | null>(null);
+  const focusAfterCommit = useRef(false);
   const blocked = pending || uncertain !== null;
 
   useEffect(() => () => work.current?.abort(), []);
@@ -43,6 +44,14 @@ export default function MonitorsPage() {
     return () => window.clearTimeout(timer);
   }, [search]);
   useEffect(() => { if (editor) panelHeading.current?.focus(); }, [editor]);
+  useLayoutEffect(() => {
+    if (confirmation || !focusAfterCommit.current) return;
+    focusAfterCommit.current = false;
+    // The dialog has released its modal focus, and this commit may have removed the row.
+    const previous = trigger.current;
+    if (previous?.isConnected) previous.focus();
+    if (document.activeElement !== previous) heading.current?.focus();
+  });
 
   const load = useCallback(async (signal: AbortSignal) => {
     const result = await listMonitors(query, signal);
@@ -56,11 +65,7 @@ export default function MonitorsPage() {
   const list = useRequest(load);
 
   function restoreFocus() {
-    window.requestAnimationFrame(() => {
-      const previous = trigger.current;
-      if (previous?.isConnected) previous.focus();
-      else heading.current?.focus();
-    });
+    focusAfterCommit.current = true;
   }
 
   function closeEditor() {

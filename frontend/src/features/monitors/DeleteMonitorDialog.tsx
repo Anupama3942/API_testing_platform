@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 import type { MonitorRow } from "../../api/contracts";
 
 export default function DeleteMonitorDialog({ row, busy, onDismiss, onDelete, onDisable }: {
@@ -11,7 +11,8 @@ export default function DeleteMonitorDialog({ row, busy, onDismiss, onDelete, on
   const dialog = useRef<HTMLDialogElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
 
-  useEffect(() => {
+  // Close as part of unmount so the page can restore focus in its layout effect.
+  useLayoutEffect(() => {
     const element = dialog.current;
     element?.showModal();
     cancel.current?.focus();
