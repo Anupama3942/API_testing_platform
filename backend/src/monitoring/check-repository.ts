@@ -1,5 +1,5 @@
-import { CheckSource } from "@prisma/client";
-import type { Prisma } from "@prisma/client";
+import { CheckSource, Prisma } from "@prisma/client";
+import type { ConfirmationDatabase } from "./confirmation-database";
 import { MAX_GRANTS } from "./contracts";
 import type { Candidate, CheckOutcome } from "./contracts";
 import { boundedTransaction, confirmMonitorTermination, monitorTransaction } from "./monitor-transaction";
@@ -11,7 +11,7 @@ export interface CheckRepository {
   candidates(ids: readonly string[]): Promise<Candidate[]>;
   isCurrent(candidate: Candidate): Promise<boolean>;
   save(candidate: Candidate, attemptId: string, outcome: CheckOutcome, signal: AbortSignal): Promise<Persistence>;
-  reconcile(candidate: Candidate, attemptId: string): Promise<"saved" | "absent" | undefined>;
+  reconcile(candidate: Candidate, attemptId: string, identity?: string): Promise<"saved" | "absent" | undefined>;
 }
 
 function snapshot(candidate: Candidate) {
@@ -19,7 +19,7 @@ function snapshot(candidate: Candidate) {
   return { id, userId, updatedAt, url, method, interval, timeout, expectedStatus, isActive: true };
 }
 
-export function createCheckRepository(prisma: TransactionDatabase): CheckRepository {
+export function createCheckRepository(prisma: TransactionDatabase, confirmation: ConfirmationDatabase): CheckRepository {
   const completed: Prisma.MonitorCheckWhereInput = {
     source: CheckSource.SIMULATED,
   };
@@ -65,18 +65,20 @@ export function createCheckRepository(prisma: TransactionDatabase): CheckReposit
         });
         signal.throwIfAborted();
         return "saved";
-      }, { signal });
+      }, { signal, ownerId: candidate.userId });
     },
 
-    async reconcile(candidate, attemptId) {
-      return confirmMonitorTermination(prisma, candidate.id, async (tx) => {
-        const result = await tx.monitorCheck.findUnique({
-          where: { id: attemptId }, select: { monitorId: true, source: true },
-        });
+    async reconcile(candidate, attemptId, identity) {
+      return confirmMonitorTermination(confirmation, identity, candidate.id, async (query) => {
+        const [result] = await query<{ matches: boolean }>(Prisma.sql`
+          SELECT checks."monitorId" = ${candidate.id}::uuid
+            AND checks.source::text = ${CheckSource.SIMULATED}
+            AND monitors."userId" = ${candidate.userId}::uuid AS matches
+          FROM monitor_checks checks JOIN monitors ON monitors.id = checks."monitorId"
+          WHERE checks.id = ${attemptId}::uuid`);
         if (!result) return "absent";
-        if (result.monitorId !== candidate.id || result.source !== CheckSource.SIMULATED) return undefined;
-        return "saved";
-      });
+        return result.matches ? "saved" : undefined;
+      }, { ownerId: candidate.userId });
     },
   };
 }

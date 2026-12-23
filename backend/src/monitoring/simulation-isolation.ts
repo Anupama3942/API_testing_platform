@@ -1,7 +1,9 @@
 import { lstat, realpath } from "node:fs/promises";
-import { PrismaClient } from "@prisma/client";
-import type { Prisma } from "@prisma/client";
+import { Prisma, PrismaClient } from "@prisma/client";
+import { DatabaseError } from "pg";
 import { z } from "zod";
+import { createConfirmationDatabase } from "./confirmation-database";
+import type { ConfirmationDatabase, ConfirmationQuery } from "./confirmation-database";
 import type { TransactionDatabase } from "./monitor-transaction";
 
 const socketDirectory = "/run/monitoring-simulation";
@@ -45,7 +47,7 @@ async function verifySocket(settings: z.infer<typeof simulationConfig>): Promise
   return `${endpoint.dev}:${endpoint.ino}`;
 }
 
-export interface SimulationDatabase extends TransactionDatabase {
+export interface SimulationDatabase extends TransactionDatabase, ConfirmationDatabase {
   close(): Promise<void>;
 }
 
@@ -64,21 +66,34 @@ export async function openSimulationDatabase(environment: NodeJS.ProcessEnv): Pr
   const client = new PrismaClient({ datasourceUrl });
   let proofRejected = false;
   let socketIdentity: string | undefined;
+  const confirmation = createConfirmationDatabase(async () => {
+    await verifyProvisionedSocket();
+    return {
+      client: {
+        host: socketDirectory, port: 5432, ssl: false, database: settings.SIMULATION_DB_NAME,
+        user: settings.SIMULATION_DB_ROLE, password: settings.SIMULATION_DB_PASSWORD,
+      },
+      schema: "public",
+    };
+  }, async (query) => {
+    await verifyProvisionedSocket();
+    try {
+      await verifyConnection(query);
+    } catch (error) {
+      // An interrupted connection is inconclusive. A rejected proof or privilege failure is sticky.
+      if (error instanceof SimulationIsolationError || (error instanceof DatabaseError &&
+          error.code?.startsWith("42"))) proofRejected = true;
+      throw error;
+    }
+    if (proofRejected) rejectIsolation();
+  });
   const database: SimulationDatabase = {
     async $transaction(operation, options) {
-      if (proofRejected) rejectIsolation();
-      try {
-        const identity = await verifySocket(settings);
-        socketIdentity ??= identity;
-        if (socketIdentity !== identity) rejectIsolation();
-      } catch {
-        proofRejected = true;
-        rejectIsolation();
-      }
+      await verifyProvisionedSocket();
       return client.$transaction(async (tx) => {
         if (proofRejected) rejectIsolation();
         try {
-          await verifyConnection(tx);
+          await verifyConnection((sql) => tx.$queryRaw(sql));
         } catch {
           proofRejected = true;
           rejectIsolation();
@@ -86,6 +101,10 @@ export async function openSimulationDatabase(environment: NodeJS.ProcessEnv): Pr
         if (proofRejected) rejectIsolation();
         return operation(tx);
       }, { maxWait: 500, timeout: 1800, ...options });
+    },
+    async confirm(identity, read) {
+      const result = await confirmation.confirm(identity, read);
+      return proofRejected ? undefined : result;
     },
     close: () => client.$disconnect(),
   };
@@ -102,34 +121,54 @@ export async function openSimulationDatabase(environment: NodeJS.ProcessEnv): Pr
     rejectIsolation();
   }
 
-  async function verifyConnection(tx: Prisma.TransactionClient): Promise<void> {
-    await tx.$queryRaw`SELECT set_config('statement_timeout', '900ms', true)`;
-    const rows = await tx.$queryRaw<{ verified: boolean }[]>`
+  async function verifyProvisionedSocket(): Promise<void> {
+    if (proofRejected) rejectIsolation();
+    try {
+      const identity = await verifySocket(settings);
+      socketIdentity ??= identity;
+      if (socketIdentity !== identity) rejectIsolation();
+    } catch {
+      proofRejected = true;
+      rejectIsolation();
+    }
+  }
+
+  async function verifyConnection(query: ConfirmationQuery): Promise<void> {
+    await query(Prisma.sql`SELECT pg_catalog.set_config('statement_timeout', '900ms', true)`);
+    const rows = await query<{ verified: boolean }>(Prisma.sql`
           SELECT (
-            inet_server_addr() IS NULL
+            pg_catalog.inet_server_addr() IS NULL
             AND control.system_identifier::text = ${settings.SIMULATION_DB_CLUSTER_ID}
-            AND current_database() = ${settings.SIMULATION_DB_NAME}
+            AND pg_catalog.current_database() = ${settings.SIMULATION_DB_NAME}
             AND current_user = ${settings.SIMULATION_DB_ROLE}
             AND proof.run_id = ${settings.SIMULATION_DB_RUN_ID}::uuid
             AND proof.cluster_id = control.system_identifier::text
-            AND proof.database_name = current_database()
+            AND proof.database_name = pg_catalog.current_database()
             AND proof.login_role = current_user
-            AND proof.expires_at > clock_timestamp()
-            AND NOT pg_has_role(current_user, db.datdba, 'MEMBER')
-            AND NOT pg_has_role(current_user, marker.relowner, 'MEMBER')
-            AND NOT has_schema_privilege(current_user, 'monitoring_isolation', 'CREATE')
-            AND NOT has_table_privilege(current_user, marker.oid, 'INSERT,UPDATE,DELETE,TRUNCATE,TRIGGER')
+            AND proof.expires_at > pg_catalog.clock_timestamp()
+            AND marker.relkind = 'r'
+            AND NOT pg_catalog.pg_has_role(current_user, db.datdba, 'MEMBER')
+            AND NOT pg_catalog.pg_has_role(current_user, marker.relowner, 'MEMBER')
+            AND NOT pg_catalog.pg_has_role(current_user, namespace.nspowner, 'MEMBER')
             AND NOT EXISTS (
-              SELECT 1 FROM pg_roles role WHERE
-                (role.rolsuper OR role.rolcreaterole OR role.rolcreatedb OR role.rolreplication OR role.rolbypassrls)
-                AND pg_has_role(current_user, role.oid, 'MEMBER')
+              SELECT 1 FROM pg_catalog.pg_roles role
+              WHERE pg_catalog.pg_has_role(current_user, role.oid, 'MEMBER')
+                AND (
+                  role.rolsuper OR role.rolcreaterole OR role.rolcreatedb OR role.rolreplication OR role.rolbypassrls
+                  OR role.rolname IN ('pg_write_all_data', 'pg_read_server_files',
+                    'pg_write_server_files', 'pg_execute_server_program')
+                  OR pg_catalog.has_schema_privilege(role.oid, namespace.oid, 'CREATE')
+                  OR pg_catalog.has_table_privilege(role.oid, marker.oid, 'INSERT,UPDATE,DELETE,TRUNCATE,TRIGGER')
+                  OR pg_catalog.has_any_column_privilege(role.oid, marker.oid, 'INSERT,UPDATE')
+                )
             )
           ) AS verified
-          FROM monitoring_isolation.run_proof proof
-          CROSS JOIN pg_control_system() control
-          JOIN pg_database db ON db.datname = current_database()
-          JOIN pg_class marker ON marker.oid = 'monitoring_isolation.run_proof'::regclass
-          LIMIT 2`;
+          FROM ONLY monitoring_isolation.run_proof proof
+          CROSS JOIN pg_catalog.pg_control_system() control
+          JOIN pg_catalog.pg_database db ON db.datname = pg_catalog.current_database()
+          JOIN pg_catalog.pg_class marker ON marker.oid = 'monitoring_isolation.run_proof'::pg_catalog.regclass
+          JOIN pg_catalog.pg_namespace namespace ON namespace.oid = marker.relnamespace
+          LIMIT 2`);
     if (rows.length !== 1 || rows[0].verified !== true) rejectIsolation();
   }
 }

@@ -13,7 +13,6 @@ import { monitorChanges } from "./monitoring/monitor-changes";
 import { MonitoringScheduler } from "./monitoring/scheduler";
 import { createShutdown } from "./monitoring/shutdown";
 import { connectMonitoringDatabase, SimulationIsolationError } from "./monitoring/simulation-isolation";
-import { drainMonitorMutations } from "./services/monitor.service";
 
 function report(category: Diagnostic): void {
   console.warn(`Monitoring: ${category}`);
@@ -31,12 +30,13 @@ async function startServer(): Promise<void> {
       if (!policy) throw new SimulationIsolationError("SIMULATION_GRANTS_INVALID");
       setSimulationDatabase(isolated);
       worker = new MonitoringScheduler({
-        repository: createCheckRepository(isolated), policy, transport: simulatedTransport,
+        repository: createCheckRepository(isolated, isolated), policy, transport: simulatedTransport,
         clock: systemClock, changes: monitorChanges, report,
       });
     } else {
       await prisma.$connect();
     }
+    monitorChanges.startMutationRecovery();
 
     console.log("PostgreSQL database connected");
     const listening = once(server, "listening");
@@ -44,10 +44,15 @@ async function startServer(): Promise<void> {
     await listening;
 
     const shutdown = createShutdown({
+      stopMutations: () => monitorChanges.stopMutations(),
       stopWorker: () => worker?.stop() ?? Promise.resolve(),
       closeHttp: () => new Promise<void>((resolve, reject) => {
         server.close((error) => error ? reject(error) : resolve());
-      }).then(drainMonitorMutations),
+      }).then(() => monitorChanges.drainMutations()),
+      confirmTransactions: async () => {
+        await monitorChanges.reconcile(true);
+        return !monitorChanges.hasQuarantine;
+      },
       forceHttp: () => server.closeAllConnections(),
       disconnect: closeDatabase,
       report,
@@ -67,6 +72,7 @@ async function startServer(): Promise<void> {
     worker?.start();
     console.log(`Server running on http://127.0.0.1:${env.PORT}`);
   } catch (error) {
+    monitorChanges.stopMutations();
     console.error(error instanceof SimulationIsolationError ? error.code : "Server startup failed");
     server.close();
     await closeDatabase().catch(() => report("DISCONNECT_FAILED"));

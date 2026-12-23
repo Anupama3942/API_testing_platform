@@ -105,7 +105,7 @@ async function request<T>(
       options.signal.throwIfAborted();
       invalidFields = monitorValidationFields(body);
     }
-    if (response.status === 503 && monitorEndpoint && options.method !== undefined) {
+    if (response.status === 503 && monitorEndpoint && (options.method !== undefined || options.body !== undefined)) {
       const body: unknown = await response.json().catch(() => null);
       options.signal.throwIfAborted();
       monitorBusy = typeof body === "object" && body !== null &&

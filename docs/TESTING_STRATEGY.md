@@ -40,6 +40,8 @@ Rehearse the migration on a separate populated disposable database with `psql -v
 
 Phase 02 local verification passed 53 backend tests, 12 isolated Linux tests, and 46 desktop and mobile browser cases. A fresh Prisma deployment and populated migration rehearsal passed. The ordinary seed created no checks on an empty database and preserved the original demo records on the populated rehearsal. Hosted CI verification is pending.
 
+The additional final-review cases exercise authenticated unsafe proof grants and ownership, reconnect after a proof ACL change, lost acknowledgements for all three CRUD writes with monitoring off, and shutdown while a create or an uncertain write is still being drained.
+
 ## GitHub Actions
 
 The [workflow](../.github/workflows/ci.yml) uses Node 22 and lockfile installs. The backend job explicitly generates Prisma Client and validates the schema before the build and integration tests. It applies the committed migration to a fresh PostgreSQL 18 service. The frontend job runs the build, lint, and Chromium browser tests. Separate dependency audit jobs block on high or critical advisories and report command errors. The workflow requires a GitHub-hosted run before any hosted result can be reported.

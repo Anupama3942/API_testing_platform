@@ -1,17 +1,22 @@
 import type { Clock, Report } from "./contracts";
 
 interface Cleanup {
+  stopMutations(): void;
   stopWorker(): Promise<void>;
   closeHttp(): Promise<void>;
+  confirmTransactions(): Promise<boolean>;
   forceHttp(): void;
   disconnect(): Promise<void>;
   report: Report;
 }
 
-function within(task: Promise<boolean>, clock: Clock, milliseconds: number): Promise<boolean> {
+function within(task: Promise<boolean>, clock: Clock, milliseconds: number): Promise<boolean | undefined> {
   return new Promise((resolve) => {
-    const cancel = clock.schedule(() => resolve(false), milliseconds);
-    void task.then((result) => { cancel(); resolve(result); });
+    const cancel = clock.schedule(() => resolve(undefined), milliseconds);
+    void task.then(
+      (result) => { cancel(); resolve(result); },
+      () => { cancel(); resolve(false); },
+    );
   });
 }
 
@@ -21,22 +26,27 @@ export function createShutdown(cleanup: Cleanup, clock: Clock): () => Promise<bo
   return () => {
     stopping ??= Promise.resolve().then(async () => {
       // Stop admissions before asking the HTTP server to stop accepting traffic.
+      cleanup.stopMutations();
       const worker = Promise.resolve().then(() => cleanup.stopWorker());
       const http = Promise.resolve().then(() => cleanup.closeHttp());
       const drained = await within(
-        Promise.allSettled([worker, http]).then((results) => results.every((result) => result.status === "fulfilled")),
+        Promise.allSettled([worker, http]).then((results) => {
+          if (results.some((result) => result.status === "rejected")) return false;
+          return cleanup.confirmTransactions();
+        }),
         clock, 5000,
       );
       if (!drained) {
         cleanup.forceHttp();
-        cleanup.report("SHUTDOWN_DEADLINE");
+        if (drained === undefined) cleanup.report("SHUTDOWN_DEADLINE");
+        cleanup.report("SHUTDOWN_UNCONFIRMED");
         return false;
       }
       const disconnected = await within(
         Promise.resolve().then(() => cleanup.disconnect()).then(() => true, () => false), clock, 2000,
       );
       if (!disconnected) cleanup.report("DISCONNECT_FAILED");
-      return disconnected;
+      return disconnected === true;
     });
     return stopping;
   };

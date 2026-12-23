@@ -233,7 +233,9 @@ test("creates, edits, toggles, confirms deletion, and refreshes the overview", a
   expect(requests.some(({ method }) => method === "DELETE")).toBe(false);
   await rowAction(page, "Delete", "Search service");
   await dialog.getByRole("button", { name: "Delete monitor", exact: true }).click();
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
   await expect(page.getByText("No monitors configured.")).toBeVisible();
+  await expect(page.getByText("Actions for Search service", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Monitors" })).toBeFocused();
   await navigateTo(page, "Overview");
   await expect(page.getByRole("region", { name: "Configured monitors" })).toContainText("0");
@@ -257,9 +259,25 @@ test("debounces search, combines filters and discards superseded results", async
   } });
   await openMonitors(page);
   const search = page.getByLabel("Search by name");
-  await page.clock.install();
-  await page.clock.pauseAt(new Date(Date.now() + 1000));
+  await expect(page.getByRole("table", { name: "Configured monitors" })).toContainText("Alpha API");
+  const start = Date.now();
+  await page.clock.install({ time: start });
+  await page.clock.pauseAt(start + 60_000);
+  // Filling the input can finish before React's effect registers the debounce timer.
+  await search.evaluate((input: HTMLInputElement) => {
+    const browser: Window = window;
+    const schedule = browser.setTimeout;
+    browser.setTimeout = (...args: Parameters<typeof schedule>) => {
+      const timer = schedule.call(browser, ...args);
+      if (args[1] === 300 && input.value === "Alpha") {
+        input.dataset.debounceScheduled = "true";
+        browser.setTimeout = schedule;
+      }
+      return timer;
+    };
+  });
   await search.fill("Alpha");
+  await expect(search).toHaveAttribute("data-debounce-scheduled", "true");
   await page.clock.runFor(299);
   expect(requests.some(({ query }) => query.has("search"))).toBe(false);
   await page.clock.runFor(1);
@@ -350,6 +368,28 @@ test("blocks duplicate submits and reconciles an ambiguous creation before retry
   await expect(page.getByRole("table")).toContainText("Created candidate");
   await expect(page.getByRole("button", { name: "Create monitor", exact: true })).toBeEnabled();
   expect(requests.filter(({ method, path }) => method === "POST" && path === "/api/monitors")).toHaveLength(1);
+});
+
+test("keeps a busy creation draft for a deliberate retry without treating it as committed", async ({ page }) => {
+  let writes = 0;
+  await fixture(page, [], {
+    async intercept({ method, path }, reply) {
+      if (method !== "POST" || path !== "/api/monitors" || ++writes > 1) return false;
+      await reply(503, { success: false, code: "MONITOR_BUSY" });
+      return true;
+    },
+  });
+  await openMonitors(page);
+  await createDraft(page, "Retried creation");
+  const create = page.getByRole("button", { name: "Create monitor", exact: true });
+  await create.click();
+  await expect(page.getByRole("alert")).toHaveText("The change did not start. Try again shortly.");
+  await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Retried creation");
+  await expect(page.getByRole("button", { name: "Check server data" })).toHaveCount(0);
+  expect(writes).toBe(1);
+  await create.click();
+  await expect(page.getByText("Monitor created.", { exact: true })).toBeVisible();
+  expect(writes).toBe(2);
 });
 
 test("retains an edit across known busy and unconfirmed writes without automatic retries", async ({ page }) => {

@@ -43,7 +43,7 @@ export async function create(req: Request, res: AuthenticatedResponse): Promise<
     return;
   }
 
-  const data = await monitors.createMonitor(res.locals.userId, body.data);
+  const data = await cancelOnClose(res, (signal) => monitors.createMonitor(res.locals.userId, body.data, signal));
   res.status(201).json({ success: true, message: "Monitor created", data });
 }
 

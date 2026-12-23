@@ -220,8 +220,10 @@ test("shutdown is idempotent and disconnects only after the worker and HTTP drai
   const steps: string[] = [];
   const worker = deferred<void>();
   const stop = createShutdown({
+    stopMutations: () => {},
     stopWorker: () => { steps.push("stop"); return worker.promise; },
     closeHttp: async () => { steps.push("close"); },
+    confirmTransactions: async () => true,
     forceHttp: () => { steps.push("force"); },
     disconnect: async () => { steps.push("disconnect"); },
     report: (event) => steps.push(event),
@@ -240,8 +242,10 @@ test("shutdown does not disconnect Prisma if work has not drained", async () => 
   const steps: string[] = [];
   const stuck = deferred<void>();
   const stop = createShutdown({
+    stopMutations: () => {},
     stopWorker: () => stuck.promise,
     closeHttp: () => stuck.promise,
+    confirmTransactions: async () => assert.fail("confirm only after draining work"),
     forceHttp: () => { steps.push("force"); },
     disconnect: () => { steps.push("disconnect"); return stuck.promise; },
     report: (event) => steps.push(event),
@@ -250,7 +254,7 @@ test("shutdown does not disconnect Prisma if work has not drained", async () => 
   await flush();
   clock.advance(5000);
   await flush();
-  assert.deepEqual(steps, ["force", "SHUTDOWN_DEADLINE"]);
+  assert.deepEqual(steps, ["force", "SHUTDOWN_DEADLINE", "SHUTDOWN_UNCONFIRMED"]);
   assert.equal(await finished, false);
   stuck.resolve();
 });
@@ -260,8 +264,10 @@ test("shutdown bounds Prisma disconnect after work drains", async () => {
   const steps: string[] = [];
   const stuck = deferred<void>();
   const stop = createShutdown({
+    stopMutations: () => {},
     stopWorker: async () => {},
     closeHttp: async () => {},
+    confirmTransactions: async () => true,
     forceHttp: () => steps.push("force"),
     disconnect: () => stuck.promise,
     report: (event) => steps.push(event),
@@ -473,4 +479,226 @@ test("off mode needs no simulation proof and invalid isolation configuration fai
   await assert.rejects(connectMonitoringDatabase("simulated", {}), { code: "SIMULATION_ISOLATION_UNVERIFIED" });
   await assert.rejects(verifySimulationDatabase({ DATABASE_URL: "ordinary-database" }),
     { code: "SIMULATION_ISOLATION_UNVERIFIED" });
+});
+
+test("shutdown closes admission, drains a pending create, then reconciles a lost acknowledgement", async () => {
+  const clock = new TestClock();
+  const changes = new MonitorChanges(clock);
+  const created = deferred<void>();
+  const scope = { id: id(1), ownerId: id(91), create: true };
+  const events: string[] = [];
+  const mutation = changes.mutate(scope, undefined, async () => {
+    await created.promise;
+    throw new MonitorWriteError("MONITOR_WRITE_UNCONFIRMED", async () => {
+      events.push("authoritative state verified");
+      return true;
+    });
+  });
+  const refused = assert.rejects(mutation, { code: "MONITOR_WRITE_UNCONFIRMED" });
+  const stop = createShutdown({
+    stopMutations: () => changes.stopMutations(),
+    stopWorker: async () => { events.push("worker stopped"); },
+    closeHttp: () => changes.drainMutations(),
+    confirmTransactions: async () => { await changes.reconcile(true); return !changes.hasQuarantine; },
+    forceHttp: () => assert.fail("clean shutdown must not force HTTP closed"),
+    disconnect: async () => { events.push("disconnected"); },
+    report: (event) => events.push(event),
+  }, clock);
+  try {
+    const finished = stop();
+    await flush();
+    assert.deepEqual(events, ["worker stopped"]);
+    await assert.rejects(changes.mutate({ ...scope, id: id(2) }, undefined, async () => assert.fail()), { code: "MONITOR_BUSY" });
+    created.resolve();
+    await refused;
+    assert.equal(await finished, true);
+    assert.deepEqual(events, ["worker stopped", "authoritative state verified", "disconnected"]);
+  } finally {
+    created.resolve();
+    await Promise.allSettled([refused, stop()]);
+  }
+});
+
+test("shutdown deadline keeps unconfirmed mutations quarantined without disconnecting Prisma", async () => {
+  const clock = new TestClock();
+  const changes = new MonitorChanges(clock);
+  const scope = { id: id(1), ownerId: id(91) };
+  const proof = deferred<boolean>();
+  const events: string[] = [];
+  await assert.rejects(changes.mutate(scope, undefined, async () => {
+    throw new MonitorWriteError("MONITOR_WRITE_UNCONFIRMED", () => proof.promise);
+  }), { code: "MONITOR_WRITE_UNCONFIRMED" });
+  const stop = createShutdown({
+    stopMutations: () => changes.stopMutations(),
+    stopWorker: async () => {},
+    closeHttp: () => changes.drainMutations(),
+    confirmTransactions: async () => { await changes.reconcile(true); return !changes.hasQuarantine; },
+    forceHttp: () => events.push("forced"),
+    disconnect: async () => { events.push("disconnected"); },
+    report: (event) => events.push(event),
+  }, clock);
+  try {
+    const finished = stop();
+    await flush();
+    clock.advance(5000);
+    assert.equal(await finished, false);
+    assert.deepEqual(events, ["forced", "SHUTDOWN_DEADLINE", "SHUTDOWN_UNCONFIRMED"]);
+    assert.equal(changes.isQuarantined(scope.id), true);
+  } finally {
+    proof.resolve(false);
+    await changes.reconcile();
+  }
+});
+
+test("off-mode admission is bounded across pending and quarantined writes", async () => {
+  const changes = new MonitorChanges(new TestClock());
+  const held = deferred<void>();
+  const scope = (n: number) => ({ id: id(n), ownerId: id(n + 30) });
+  let canSettle = false;
+  const active = changes.mutate(scope(1), undefined, () => held.promise);
+  try {
+    for (let n = 2; n <= 20; n++) {
+      await assert.rejects(changes.mutate(scope(n), undefined, async () => {
+        throw new MonitorWriteError("MONITOR_WRITE_UNCONFIRMED", async () => n === 2 && canSettle);
+      }), { code: "MONITOR_WRITE_UNCONFIRMED" });
+    }
+    await assert.rejects(changes.mutate(scope(21), undefined, async () => assert.fail()), { code: "MONITOR_BUSY" });
+    canSettle = true;
+    await changes.reconcile(true);
+    assert.equal(changes.isQuarantined(scope(2).id), false);
+    assert.equal(changes.isQuarantined(scope(3).id), true);
+    assert.equal(await changes.mutate(scope(21), undefined, async () => "admitted"), "admitted");
+  } finally {
+    held.resolve();
+    await active;
+  }
+});
+
+test("off-mode recovery frees a full quarantine fairly without requests from its owners", async () => {
+  const clock = new TestClock();
+  const changes = new MonitorChanges(clock);
+  const confirmations: string[] = [];
+  let available = false;
+  let writes = 0;
+  const unrelated = { id: id(21), ownerId: id(99) };
+  changes.startMutationRecovery();
+  try {
+    for (let n = 1; n <= 20; n++) {
+      const ownerId = id(n <= 8 ? 30 : n + 30);
+      await assert.rejects(changes.mutate({ id: id(n), ownerId }, undefined, async () => {
+        writes++;
+        throw new MonitorWriteError("MONITOR_WRITE_UNCONFIRMED", async () => {
+          confirmations.push(ownerId);
+          return available;
+        });
+      }), { code: "MONITOR_WRITE_UNCONFIRMED" });
+    }
+    assert.equal(changes.enabled, false);
+    await assert.rejects(changes.mutate(unrelated, undefined, async () => assert.fail()), { code: "MONITOR_BUSY" });
+    clock.advance(0);
+    await flush();
+    assert.equal(changes.isQuarantined(id(1)), true);
+    assert.deepEqual(confirmations, [id(30)]);
+    available = true;
+    clock.advance(250);
+    await flush();
+    assert.deepEqual(confirmations, [id(30), id(39)]);
+    assert.equal(await changes.mutate(unrelated, undefined, async () => "admitted"), "admitted");
+    for (let n = 0; n < 19; n++) {
+      clock.advance(250);
+      await flush();
+    }
+    assert.equal(changes.hasQuarantine, false);
+    assert.equal(writes, 20);
+    assert.equal(confirmations.length, 21);
+    clock.advance(300_000);
+    await flush();
+    assert.equal(confirmations.length, 21);
+  } finally {
+    changes.stopMutations();
+    await changes.drainMutations();
+  }
+});
+
+test("failed background confirmation backs off and never drops protection", async () => {
+  const clock = new TestClock();
+  const changes = new MonitorChanges(clock);
+  const scope = { id: id(1), ownerId: id(91) };
+  const attempts: number[] = [];
+  changes.startMutationRecovery();
+  try {
+    await assert.rejects(changes.mutate(scope, undefined, async () => {
+      throw new MonitorWriteError("MONITOR_WRITE_UNCONFIRMED", async () => {
+        attempts.push(clock.monotonicTime());
+        if (attempts.length % 2) throw new Error("fixture database unavailable");
+        return false;
+      });
+    }), { code: "MONITOR_WRITE_UNCONFIRMED" });
+    clock.advance(0);
+    await flush();
+    clock.advance(499);
+    await flush();
+    assert.deepEqual(attempts, [0]);
+    for (const delta of [1, 1000, 2000, 4000, 8000, 16000, 30_000, 30_000]) {
+      clock.advance(delta);
+      await flush();
+    }
+    assert.deepEqual(attempts, [0, 500, 1500, 3500, 7500, 15500, 31500, 61500, 91500]);
+    assert.equal(changes.isQuarantined(scope.id), true);
+    await assert.rejects(changes.mutate(scope, undefined, async () => assert.fail()), { code: "MONITOR_BUSY" });
+  } finally {
+    changes.stopMutations();
+    await changes.drainMutations();
+  }
+});
+
+test("shutdown and owner reads share active recovery and shutdown stops scheduling", async () => {
+  const clock = new TestClock();
+  const changes = new MonitorChanges(clock);
+  const proof = deferred<boolean>();
+  const scope = { id: id(1), ownerId: id(91) };
+  const other = { id: id(2), ownerId: id(92) };
+  const events: string[] = [];
+  changes.startMutationRecovery();
+  await assert.rejects(changes.mutate(scope, undefined, async () => {
+    throw new MonitorWriteError("MONITOR_WRITE_UNCONFIRMED", () => {
+      events.push("first confirmation");
+      return proof.promise;
+    });
+  }), { code: "MONITOR_WRITE_UNCONFIRMED" });
+  await assert.rejects(changes.mutate(other, undefined, async () => {
+    throw new MonitorWriteError("MONITOR_WRITE_UNCONFIRMED", async () => {
+      events.push("final confirmation");
+      return true;
+    });
+  }), { code: "MONITOR_WRITE_UNCONFIRMED" });
+  clock.advance(0);
+  await flush();
+  const read = changes.settleRead(scope.ownerId, scope.id);
+  const stop = createShutdown({
+    stopMutations: () => changes.stopMutations(),
+    stopWorker: async () => {},
+    closeHttp: () => changes.drainMutations(),
+    confirmTransactions: async () => { await changes.reconcile(true); return !changes.hasQuarantine; },
+    forceHttp: () => assert.fail("confirmed shutdown must not force HTTP closed"),
+    disconnect: async () => { events.push("disconnected"); },
+    report: (event) => events.push(event),
+  }, clock);
+  try {
+    const finished = stop();
+    await flush();
+    clock.advance(1000);
+    await flush();
+    assert.deepEqual(events, ["first confirmation"]);
+    proof.resolve(true);
+    await read;
+    assert.equal(await finished, true);
+    assert.deepEqual(events, ["first confirmation", "final confirmation", "disconnected"]);
+    clock.advance(300_000);
+    await flush();
+    assert.equal(events.length, 3);
+  } finally {
+    proof.resolve(true);
+    await Promise.allSettled([read, stop()]);
+  }
 });

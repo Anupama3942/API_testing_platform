@@ -65,7 +65,7 @@ export class MonitoringScheduler {
     for (const job of this.jobs.values()) job.controller.abort();
     this.stopped = Promise.allSettled([this.poll, ...Array.from(this.jobs.values(), (job) => job.done)])
       .then(async () => {
-        await this.options.changes.reconcile();
+        await this.options.changes.reconcileWorkerChecks();
         this.failures.clear();
         this.generations.clear();
       });
@@ -86,7 +86,7 @@ export class MonitoringScheduler {
     const { clock, policy, repository, report, changes } = this.options;
     if (!this.running || this.jobs.size >= GLOBAL_LIMIT) return;
     try {
-      await changes.reconcile();
+      await changes.reconcileWorkerChecks();
       if (!this.running || changes.saturated) return;
       const rows = await repository.candidates(policy.monitorIds);
       if (!this.running) return;
@@ -176,14 +176,14 @@ export class MonitoringScheduler {
       } catch (error) {
         if (!(error instanceof MonitorWriteError) || error.code !== "MONITOR_WRITE_UNCONFIRMED") throw error;
         throw new MonitorWriteError(error.code, async () => {
-          const reconciled = await repository.reconcile(candidate, attemptId);
+          const reconciled = await repository.reconcile(candidate, attemptId, error.confirmationIdentity);
           if (reconciled === "absent" && !signal.aborted && generation === this.generation(candidate.id)) {
             this.backoff(candidate);
           }
           return reconciled !== undefined;
         });
       }
-    }, signal);
+    }, signal, { ownerId: candidate.userId });
     if (saved === "saved") this.failures.delete(candidate.id);
     else if (!signal.aborted) report("STALE_RESULT");
   }
