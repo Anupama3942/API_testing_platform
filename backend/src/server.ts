@@ -2,7 +2,7 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 
 import app from "./app";
-import prisma from "./config/database";
+import prisma, { setSimulationDatabase } from "./config/database";
 import { env } from "./config/env";
 import { createCheckRepository } from "./monitoring/check-repository";
 import { simulatedTransport } from "./monitoring/check-runner";
@@ -12,46 +12,44 @@ import { readDestinationPolicy } from "./monitoring/destination-policy";
 import { monitorChanges } from "./monitoring/monitor-changes";
 import { MonitoringScheduler } from "./monitoring/scheduler";
 import { createShutdown } from "./monitoring/shutdown";
+import { connectMonitoringDatabase, SimulationIsolationError } from "./monitoring/simulation-isolation";
+import { drainMonitorMutations } from "./services/monitor.service";
 
 function report(category: Diagnostic): void {
   console.warn(`Monitoring: ${category}`);
 }
 
-function configureWorker(): MonitoringScheduler | undefined {
-  if (env.MONITORING_MODE === "off") return;
-  const policy = env.MONITORING_MODE === "simulated" ? readDestinationPolicy(env.MONITORING_GRANTS_JSON) : null;
-  if (!policy) {
-    report("WORKER_CONFIG_INVALID");
-    return;
-  }
-  return new MonitoringScheduler({
-    repository: createCheckRepository(prisma),
-    policy,
-    transport: simulatedTransport,
-    clock: systemClock,
-    changes: monitorChanges,
-    report,
-  });
-}
-
 async function startServer(): Promise<void> {
   const server = createServer(app);
+  let closeDatabase = () => prisma.$disconnect();
   try {
-    await prisma.$connect();
+    const isolated = await connectMonitoringDatabase(env.MONITORING_MODE, process.env);
+    let worker: MonitoringScheduler | undefined;
+    if (isolated) {
+      closeDatabase = isolated.close;
+      const policy = readDestinationPolicy(process.env.MONITORING_GRANTS_JSON ?? "");
+      if (!policy) throw new SimulationIsolationError("SIMULATION_GRANTS_INVALID");
+      setSimulationDatabase(isolated);
+      worker = new MonitoringScheduler({
+        repository: createCheckRepository(isolated), policy, transport: simulatedTransport,
+        clock: systemClock, changes: monitorChanges, report,
+      });
+    } else {
+      await prisma.$connect();
+    }
 
     console.log("PostgreSQL database connected");
     const listening = once(server, "listening");
     server.listen(env.PORT, "127.0.0.1");
     await listening;
 
-    const worker = configureWorker();
     const shutdown = createShutdown({
       stopWorker: () => worker?.stop() ?? Promise.resolve(),
       closeHttp: () => new Promise<void>((resolve, reject) => {
         server.close((error) => error ? reject(error) : resolve());
-      }),
+      }).then(drainMonitorMutations),
       forceHttp: () => server.closeAllConnections(),
-      disconnect: () => prisma.$disconnect(),
+      disconnect: closeDatabase,
       report,
     }, systemClock);
 
@@ -68,10 +66,10 @@ async function startServer(): Promise<void> {
     process.on("SIGTERM", handleShutdown);
     worker?.start();
     console.log(`Server running on http://127.0.0.1:${env.PORT}`);
-  } catch {
-    console.error("Server startup failed");
+  } catch (error) {
+    console.error(error instanceof SimulationIsolationError ? error.code : "Server startup failed");
     server.close();
-    await prisma.$disconnect().catch(() => report("DISCONNECT_FAILED"));
+    await closeDatabase().catch(() => report("DISCONNECT_FAILED"));
     process.exitCode = 1;
   }
 }

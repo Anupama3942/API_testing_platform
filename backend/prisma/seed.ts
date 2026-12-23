@@ -38,7 +38,7 @@ async function main() {
     return;
   }
 
-  const monitor = await prisma.monitor.create({
+  await prisma.monitor.create({
     data: {
       userId: user.id,
       name: "Local Health API",
@@ -47,17 +47,7 @@ async function main() {
       interval: 60,
       timeout: 5000,
       expectedStatus: 200,
-      status: "UP",
       isActive: false,
-    },
-  });
-
-  await prisma.monitorCheck.create({
-    data: {
-      monitorId: monitor.id,
-      status: "UP",
-      statusCode: 200,
-      responseTime: 120,
     },
   });
 
@@ -65,8 +55,8 @@ async function main() {
 }
 
 main()
-  .catch((error) => {
-    console.error(error);
+  .catch(() => {
+    console.error("Demo configuration seed failed");
     process.exitCode = 1;
   })
   .finally(async () => {

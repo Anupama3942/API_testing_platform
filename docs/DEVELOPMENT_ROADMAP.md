@@ -10,11 +10,11 @@
 | 04 | Monitor Management CRUD | Implemented. Five owner-scoped routes and a local integration suite exist. |
 | 05 | Dashboard and Authentication UI | Implemented. Registration, sign-in, a protected overview, and a not-found route. See the [Day 05 guide](day-05-dashboard-auth-ui.md). |
 | 06 | Monitor Management Frontend | Implemented. Protected configuration CRUD, search, filters, pagination, and activity controls. See the [Day 06 guide](day-06-monitor-management-ui.md). |
-| 07 | Automatic Monitoring Engine | Controlled worker implemented with synthetic fixtures, scheduling, and result persistence. Real outbound transport requires separate approval. See the [Day 07 guide](day-07-monitoring-engine.md). |
-| 08 | Uptime and Response Time Analytics | Planned |
-| 09 | Monitoring History and Charts | Planned |
-| 10 | Incident Management | Planned |
-| 11 | Email Notifications | Planned |
+| 07 | Automatic Monitoring Engine | Controlled worker, source-aware scheduling, and durable simulated results on verified disposable PostgreSQL. Ordinary deployments keep the worker off. See the [Day 07 guide](day-07-monitoring-engine.md). |
+| 08 | Uptime and Response Time Analytics | Planned. Live aggregates require explicit `LIVE` results. |
+| 09 | Monitoring History and Charts | Planned. Live history requires explicit `LIVE` results. |
+| 10 | Incident Management | Planned. Live incidents require explicit `LIVE` evidence. |
+| 11 | Email Notifications | Planned. Live notifications require explicit `LIVE` evidence. |
 | 12 | Testing and Security Hardening | Planned milestone. Earlier integration coverage already exists. |
 | 13 | Deployment and CI/CD | Planned milestone. Foundation provides initial CI configuration. |
 | 14 | Documentation and Final Presentation | Planned milestone. Foundation documentation is available for iteration. |

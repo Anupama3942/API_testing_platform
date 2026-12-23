@@ -4,7 +4,7 @@ A personal university MVP for managing and, in later milestones, monitoring API 
 
 ## Current status
 
-Days 01–06 provide authentication, a protected overview, and Monitor Management. Day 07 adds a default-disabled scheduler that runs controlled simulated checks and stores their results. See the [Day 06 guide](docs/day-06-monitor-management-ui.md), [Day 07 guide](docs/day-07-monitoring-engine.md), [roadmap](docs/DEVELOPMENT_ROADMAP.md), and [testing strategy](docs/TESTING_STRATEGY.md).
+Days 01–06 provide authentication, a protected overview, and Monitor Management. Day 07 adds bounded scheduling and durable source labels for controlled fixture results. Ordinary deployments keep monitoring off. See the [Day 06 guide](docs/day-06-monitor-management-ui.md), [Day 07 guide](docs/day-07-monitoring-engine.md), [roadmap](docs/DEVELOPMENT_ROADMAP.md), and [testing strategy](docs/TESTING_STRATEGY.md).
 
 Real outbound checks require separate approval. Uptime analytics, history screens, incidents, and notifications are planned. This is a local MVP.
 
@@ -41,11 +41,10 @@ Fill in the local values in `backend/.env`. Use local databases and a unique, ra
 | `SHADOW_DATABASE_URL` | Connection to a separate database for Prisma development migration checks. |
 | `JWT_SECRET` | Server-only signing secret. |
 | `JWT_EXPIRES_IN` | Access token lifetime. Supported values are `15m`, `30m`, and `1h`. |
-| `MONITORING_MODE` | `off` by default. `simulated` enables only operator-granted canned fixtures. |
-| `MONITORING_GRANTS_JSON` | Server-only fixture grants for a disposable local database. See the [Day 07 configuration](docs/day-07-monitoring-engine.md#operator-configuration). |
+| `MONITORING_MODE` | Use `off`, the default. `simulated` requires [verified disposable PostgreSQL and operator grants](docs/DEPLOYMENT.md#simulation-database-boundary). |
 | `VITE_API_BASE_URL` | Public API origin in `frontend/.env.local`. The example points to `http://127.0.0.1:5000`. Restart Vite or rebuild to apply changes. |
 
-Create the local application and shadow databases in PostgreSQL. Apply the checked-in migration to the intended application database.
+For Phase 02 verification, use dedicated disposable application and shadow databases. Apply checked-in migrations following the [deployment guide](docs/DEPLOYMENT.md#provenance-migration).
 
 ```powershell
 Push-Location backend

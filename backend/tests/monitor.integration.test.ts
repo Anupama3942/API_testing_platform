@@ -425,10 +425,39 @@ test("patches only supplied fields and resets status only when a check setting c
 
 test("rejects empty patches and protected fields", async () => {
   const changes = [{}, { id: missingId }, { userId: other.id }, { status: "DOWN" },
+    { statusSource: "SIMULATED" }, { source: "LIVE" },
     { createdAt: new Date().toISOString() }, { updatedAt: new Date().toISOString() }, { extra: true }];
   for (const body of changes) {
     assert.equal((await monitorRequest(`/${newestId}`, { method: "PATCH", token: owner.token, body })).status, 400);
   }
+});
+
+test("returns read-only provenance on create, patch, detail and list", async () => {
+  const create = (body: Record<string, unknown>) => monitorRequest("", { method: "POST", token: owner.token, body });
+  for (const protectedField of [{ statusSource: "LIVE" }, { source: "SIMULATED" }]) {
+    const rejected = await create({ name: "Provenance fixture", url: localMonitorUrl, ...protectedField });
+    assert.equal(rejected.status, 400);
+    assertNoStore(rejected);
+  }
+  const created = await create({ name: "Provenance fixture", url: localMonitorUrl });
+  assert.equal(created.status, 201);
+  assertNoStore(created);
+  const { data } = await created.json();
+  assert.equal(data.statusSource, "UNKNOWN");
+  await prisma.monitor.update({ where: { id: data.id }, data: { status: "DOWN", statusSource: "SIMULATED" } });
+  for (const response of [
+    await monitorRequest(`/${data.id}`, { token: owner.token }),
+    await monitorRequest(`/${data.id}`, { method: "PATCH", token: owner.token, body: { interval: 120 } }),
+  ]) {
+    assert.equal(response.status, 200);
+    assertNoStore(response);
+    assert.equal((await response.json()).data.statusSource, "SIMULATED");
+  }
+  const list = await monitorRequest("?search=Provenance+fixture", { token: owner.token });
+  assert.equal(list.status, 200);
+  assertNoStore(list);
+  assert.equal((await list.json()).data[0].statusSource, "SIMULATED");
+  await expectError(await monitorRequest(`/${data.id}`, { token: other.token }), 404, "Monitor unavailable");
 });
 
 test("preserves distinct edits from concurrent owner patches", async () => {

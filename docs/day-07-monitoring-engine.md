@@ -1,12 +1,12 @@
 # Day 07 — Controlled monitoring engine
 
-Day 07 runs a single-process scheduler against canned fixtures and stores outcomes in the existing `Monitor` and `MonitorCheck` tables. The simulated transport receives only the configured method and fixture outcome. It opens no sockets and resolves no names.
+Day 07 provides a single-process scheduler for canned fixtures on independently verified disposable PostgreSQL. The simulated transport receives only the configured method and fixture outcome. It opens no sockets and resolves no names. Ordinary deployments keep the worker off.
 
 ## Operator configuration
 
-The default is `MONITORING_MODE=off`. To stop a simulated worker, set the mode back to `off` and restart the API. A graceful stop stops admission and cancels outstanding checks. Run one API process with the worker enabled. Stop the old process before starting its replacement.
+Use `MONITORING_MODE=off` for ordinary startup. Simulated mode verifies the protected socket, the active provisioner proof, and the provenance schema before binding HTTP. Each application transaction rechecks identity on the session it uses. See the [deployment requirements](DEPLOYMENT.md#simulation-database-boundary).
 
-For an isolated demonstration, create a monitor for a disposable account using a canonical HTTPS URL under the reserved `.test` domain. Set `MONITORING_MODE=simulated` and set `MONITORING_GRANTS_JSON` to a JSON array of 1–20 operator grants. The IDs below represent the disposable monitor and its owner.
+The isolated runtime reads an array of 1–20 exact operator grants from `MONITORING_GRANTS_JSON`. The IDs below represent a disposable monitor and its owner.
 
 ```json
 [
@@ -20,13 +20,13 @@ For an isolated demonstration, create a monitor for a disposable account using a
 ]
 ```
 
-Use `HEAD` for a matching HEAD configuration. Other canned outcomes are `{"kind":"network-failure"}` and `{"kind":"timeout"}`. Grants match the monitor ID, owner ID, exact canonical URL, and method. User-editable fields cannot grant permission. Existing rows are ineligible until granted. Duplicate IDs, invalid fields, unsupported modes, or invalid grants leave the worker off and emit a fixed diagnostic. The worker ignores rows outside its grant set and denies changed configurations that no longer match. Restart the API to change the grant set.
+Use `HEAD` for a matching HEAD configuration. Other canned outcomes are `{"kind":"network-failure"}` and `{"kind":"timeout"}`. Grants match the monitor ID, owner ID, exact canonical URL, and method. User-editable fields cannot grant permission. The policy rejects duplicate IDs and invalid settings. The worker ignores rows outside its grant set and denies changed configurations that no longer match.
 
 ## Architecture and lifecycle
 
 ```mermaid
 flowchart LR
-    Server[Express startup and shutdown] --> Scheduler[Single scheduler]
+    Verified[Verified disposable deployment] --> Scheduler[Single scheduler]
     Scheduler --> Repository[Bounded candidates and latest checks]
     Repository --> DB[(PostgreSQL)]
     Scheduler --> Policy[Operator fixture grants]
@@ -40,9 +40,9 @@ flowchart LR
 
 The first scan runs after five seconds. The scheduler waits another five seconds after each scan finishes. Admission rotates through due rows in UUID order. Limits are four jobs globally, two per owner, and one per fixture origin. Each admitted monitor stays reserved until its simulated work and persistence finish. Work is not queued when slots are full.
 
-A monitor without history is due on its next eligible scan. Otherwise, its next check is due one configured interval after the last completed check. The database records check timestamps and the process uses monotonic time for deadlines and cooldowns. A restart rebuilds due times from history and skips missed intervals. An attempt stopped before it was persisted can be eligible after restart.
+A monitor without simulated history is due on its next eligible scan. Otherwise, the latest persisted `SIMULATED` check and the current interval determine its due time. Both `UP` and `DOWN` count as completed results. Infrastructure failures and grant denials get separate monotonic backoff capped at four ticks. Relevant edits discard obsolete backoff. A restart rebuilds due times from source-filtered history and skips missed intervals.
 
-Importing the Express app creates no worker. The startup entry point waits for Prisma and the HTTP listener before it starts a configured worker. Shutdown stops admission, closes HTTP, and cancels checks. HTTP and worker cleanup get five seconds to drain, followed by up to two seconds for Prisma disconnect. Repeated shutdown calls share the same cleanup.
+Importing the Express app creates no worker. Shutdown stops admission and waits up to five seconds for HTTP, outstanding monitor mutations, and any worker cleanup. Prisma then gets up to two seconds to disconnect. If work does not drain, forced shutdown closes HTTP connections and exits without claiming a clean database disconnect. Repeated shutdown calls share the same cleanup.
 
 ## Results and transactions
 
@@ -51,39 +51,46 @@ sequenceDiagram
     participant S as Scheduler
     participant D as PostgreSQL
     participant T as Canned transport
-    S->>D: Read active candidates and latest checks
+    S->>D: Read active candidates and latest simulated checks
     S->>S: Match grant and reserve monitor
     S->>D: Confirm current configuration
     S->>T: Simulate GET or HEAD with an abort signal
     T-->>S: Status, failure, or timeout
-    S->>D: Verify snapshot, update status, and insert check atomically
+    S->>D: Verify snapshot and persist check and status with SIMULATED source
     alt Snapshot stale
         D-->>S: Discard outcome
     else Commit acknowledgement lost
-        S->>D: Look up the stable attempt ID once
+        S->>D: Fence the old transaction and look up the stable attempt ID
     else Commit confirmed
         D-->>S: Save check and status
     end
 ```
 
-The runner compares the received status exactly and measures simulated duration with the monotonic clock. Timeouts and transport failures store a fixed diagnostic with no HTTP status or response duration. Cancellation leaves no check record. Bodies, headers, credentials, destination URLs, and raw exceptions stay out of result records and worker logs.
+The runner compares the received status exactly and measures simulated duration with the monotonic clock. Timeouts and transport failures store a fixed diagnostic with no HTTP status or response duration. Cancellation prevents pending work from continuing where possible. It cannot undo a committed transaction, including one whose acknowledgement was lost. Bodies, headers, credentials, destination URLs, and raw exceptions stay out of result records and worker logs.
 
-Transport runs outside transactions. The final write checks the owner, active flag, configuration, and update timestamp. It updates the monitor and inserts the result together. A failed insert rolls back the status update. Relevant CRUD edits and monitor deletion cancel active checks in the API process. Direct database deletion, including an account cascade, is covered by snapshot rejection or the foreign-key cascade. An uncertain commit gets one lookup by attempt ID. It never triggers another write or a repeated check.
+Transport and freshness reads run outside the write gate. The final write checks the owner, active flag, configuration, and update timestamp and atomically updates the monitor and inserts the result. Relevant CRUD edits cancel active checks where possible. Direct database deletion is covered by snapshot rejection or the foreign-key cascade.
+
+When coordination is active, ownership is checked before admission and again in the write. The gate bounds work at four active operations, two waiters per monitor, sixteen waiters overall, and 250 ms waiting. Up to four ownership preflight reads can run concurrently. The database sets statement and lock deadlines and also a transaction deadline on PostgreSQL 17 and newer. When a write is unconfirmed, its key stays quarantined and counts toward the active limit. The worker makes up to three reconciliation attempts using the same transaction advisory lock to prove the original transaction ended, then reads the stable attempt ID. If proof remains unavailable, the key stays quarantined. If all slots are held, scanning admits no new checks. In off mode CRUD bypasses worker coordination.
 
 ```mermaid
 stateDiagram-v2
-    [*] --> PENDING
-    PENDING --> UP: Exact expected status
-    PENDING --> DOWN: Mismatch, timeout, or transport failure
-    UP --> DOWN: Check fails
-    DOWN --> UP: Exact expected status
-    UP --> PENDING: Check settings change through CRUD
-    DOWN --> PENDING: Check settings change through CRUD
-    UP --> UP: Exact expected status
-    DOWN --> DOWN: Check fails
+    state "PENDING / UNKNOWN" as Pending
+    state "UP or DOWN / UNKNOWN" as Legacy
+    state "UP / SIMULATED" as SimUp
+    state "DOWN / SIMULATED" as SimDown
+    [*] --> Pending
+    Legacy --> SimUp: Exact expected simulated status
+    Legacy --> SimDown: Simulated failure
+    Pending --> SimUp: Exact expected simulated status
+    Pending --> SimDown: Simulated failure
+    SimUp --> SimDown: Simulated failure
+    SimDown --> SimUp: Exact expected simulated status
+    Legacy --> Pending: Check configuration reset
+    SimUp --> Pending: Check configuration reset
+    SimDown --> Pending: Check configuration reset
 ```
 
-Activity and stored status remain separate. Policy denials, shutdown, and stale results preserve stored status. Checks create no incidents or notifications.
+Activity and stored status remain separate. Disabling a monitor preserves status, source, and history. Policy denials, shutdown, and stale results preserve the last projection. The ordinary seed creates configuration only and leaves a previous seed record intact. Checks create no incidents or notifications. Future live consumers must require explicit `LIVE` provenance. [Database design](DATABASE_DESIGN.md#result-provenance)
 
 ## Requirements before real transport
 
@@ -95,4 +102,4 @@ Reservations and CRUD coordination cover one API process. There is no distribute
 
 The standard backend `npm test` command runs the original CRUD suite, worker unit cases, and worker database integration cases against disposable PostgreSQL. The existing frontend suite uses local API fixtures. Simulated results provide no evidence of real endpoint reachability or network isolation.
 
-Local verification passed 36 backend tests, including all 19 existing cases, and all 42 frontend Playwright checks. Clean installs, Prisma 6.19.3 generation and validation, backend and frontend builds, strict worker-test type checking, frontend lint, and both audit modes for both packages passed. The existing migration applied to fresh loopback PostgreSQL. A compiled startup smoke run saved a check for the approved fixture and left the unapproved monitor untouched. Hosted CI remains pending.
+The standard suites retain the Phase 01 interval, contention, fencing, and cancellation cases. Phase 02 adds mixed-source persistence and API cases, provenance labels, and a populated migration rehearsal. The independent Linux suite rejects invalid proof and missing schema, exercises revocation on reconnect, and verifies provenance after restart and off-mode startup. [Testing strategy](TESTING_STRATEGY.md)

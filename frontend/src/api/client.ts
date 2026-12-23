@@ -25,12 +25,14 @@ export class ApiError extends Error {
   readonly kind: ApiFailure;
   readonly status: number | undefined;
   readonly invalidFields: readonly (keyof MonitorFields)[];
+  readonly monitorBusy: boolean;
 
-  constructor(kind: ApiFailure, status?: number, invalidFields: readonly (keyof MonitorFields)[] = []) {
+  constructor(kind: ApiFailure, status?: number, invalidFields: readonly (keyof MonitorFields)[] = [], monitorBusy = false) {
     super("The API request could not be completed.");
     this.kind = kind;
     this.status = status;
     this.invalidFields = invalidFields;
+    this.monitorBusy = monitorBusy;
   }
 }
 
@@ -97,12 +99,19 @@ async function request<T>(
   options.signal.throwIfAborted();
   if (!expectedStatuses.includes(response.status)) {
     let invalidFields: (keyof MonitorFields)[] = [];
+    let monitorBusy = false;
     if (response.status === 400 && monitorEndpoint && options.body !== undefined) {
       const body: unknown = await response.json().catch(() => null);
       options.signal.throwIfAborted();
       invalidFields = monitorValidationFields(body);
     }
-    throw new ApiError("http", response.status, invalidFields);
+    if (response.status === 503 && monitorEndpoint && options.method !== undefined) {
+      const body: unknown = await response.json().catch(() => null);
+      options.signal.throwIfAborted();
+      monitorBusy = typeof body === "object" && body !== null &&
+        "code" in body && body.code === "MONITOR_BUSY";
+    }
+    throw new ApiError("http", response.status, invalidFields, monitorBusy);
   }
   if (response.status === 204) return read(undefined, 204);
 

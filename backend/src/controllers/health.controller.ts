@@ -1,5 +1,5 @@
 import type { Request, Response } from "express";
-import prisma from "../config/database";
+import { queryDatabase } from "../config/database";
 
 export const getHealth = (
   req: Request,
@@ -20,7 +20,7 @@ export const getDatabaseHealth = async (
   const startTime = performance.now();
 
   try {
-    await prisma.$queryRaw`SELECT 1`;
+    await queryDatabase((db) => db.$queryRaw`SELECT 1`);
 
     const responseTime = Math.round(
       performance.now() - startTime
@@ -34,8 +34,8 @@ export const getDatabaseHealth = async (
       unit: "ms",
       timestamp: new Date().toISOString(),
     });
-  } catch (error) {
-    console.error("Database health check failed:", error);
+  } catch {
+    console.error("Database health check failed");
 
     res.status(503).json({
       status: "DOWN",

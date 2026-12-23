@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Hardened Day 07 scheduling and bounded monitor write coordination. Added durable result provenance, source labels, and fail-closed simulation on verified disposable PostgreSQL.
+
 - Added a default-disabled scheduler, operator-approved simulated checks, and atomic status and check history persistence. Live outbound transport remains disabled.
 
 - Added the protected Monitor Management workspace with configuration CRUD, activity controls, server-side search and pagination, and confirmed dashboard refresh. Added responsive overview cards and password visibility controls.

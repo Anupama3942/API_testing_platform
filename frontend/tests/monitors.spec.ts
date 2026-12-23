@@ -14,7 +14,7 @@ const defaults: MonitorFields = {
 };
 
 function monitor(name: string, input: Partial<MonitorDetail> = {}): MonitorDetail {
-  return { ...defaults, status: "PENDING", id: randomUUID(), name, ...input };
+  return { ...defaults, status: "PENDING", statusSource: "UNKNOWN", id: randomUUID(), name, ...input };
 }
 
 function gate() {
@@ -141,6 +141,42 @@ test("protects the route and distinguishes an empty account from filter results"
   expect(requests.some(({ query }) => query.get("isActive") === "false")).toBe(true);
 });
 
+test("shows the provenance of stored outcomes in the overview and monitor workspace", async ({ page }) => {
+  const rows = [
+    monitor("Sandbox", { status: "UP", statusSource: "SIMULATED" }),
+    monitor("Legacy", { status: "UP" }),
+    monitor("Malformed", { status: "DOWN" }),
+    monitor("Verified", { status: "UP", statusSource: "LIVE" }),
+    monitor("New configuration"),
+  ];
+  await fixture(page, rows, {
+    async intercept({ path, method, query }, reply) {
+      if (path !== "/api/monitors" || method !== "GET") return false;
+      await reply(200, {
+        success: true,
+        data: rows.map((row) => row.name === "Legacy" ? { ...row, statusSource: undefined }
+          : row.name === "Malformed" ? { ...row, statusSource: "unexpected" } : row),
+        pagination: { page: 1, limit: Number(query.get("limit")), total: rows.length, totalPages: 1 },
+      });
+      return true;
+    },
+  });
+  const assertLabels = async () => {
+    for (const [name, label] of [
+      ["Sandbox", "Up · Simulated"], ["Legacy", "Up · Unverified"],
+      ["Malformed", "Down · Unverified"], ["Verified", "Up · Live"], ["New configuration", "Not checked"],
+    ]) {
+      const row = page.getByRole("row").filter({ hasText: name });
+      await expect(row.getByText(label, { exact: true }).filter({ visible: true })).toBeVisible();
+    }
+  };
+  await page.goto("/login");
+  await login(page);
+  await assertLabels();
+  await navigateTo(page, "Monitors");
+  await assertLabels();
+});
+
 test("creates, edits, toggles, confirms deletion, and refreshes the overview", async ({ page }) => {
   const requests = await fixture(page, []);
   await openMonitors(page);
@@ -159,7 +195,7 @@ test("creates, edits, toggles, confirms deletion, and refreshes the overview", a
   await page.getByRole("button", { name: "Create monitor", exact: true }).click();
   const table = page.getByRole("table", { name: "Configured monitors" });
   await expect(table).toContainText("Search API");
-  await expect(table).toContainText("Pending");
+  await expect(table).toContainText("Not checked");
   const create = requests.find(({ method, path }) => method === "POST" && path === "/api/monitors");
   expect(Object.keys(create?.body ?? {}).sort()).toEqual(Object.keys(defaults).sort());
   expect(await table.evaluate((element, url) => !element.textContent?.includes(url), destination)).toBe(true);
@@ -314,6 +350,41 @@ test("blocks duplicate submits and reconciles an ambiguous creation before retry
   await expect(page.getByRole("table")).toContainText("Created candidate");
   await expect(page.getByRole("button", { name: "Create monitor", exact: true })).toBeEnabled();
   expect(requests.filter(({ method, path }) => method === "POST" && path === "/api/monitors")).toHaveLength(1);
+});
+
+test("retains an edit across known busy and unconfirmed writes without automatic retries", async ({ page }) => {
+  const row = monitor("Search API");
+  let writes = 0;
+  await fixture(page, [row], {
+    async intercept({ method }, reply) {
+      if (method !== "PATCH") return false;
+      writes++;
+      if (writes > 2) return false;
+      await reply(503, { success: false, code: writes === 1 ? "MONITOR_BUSY" : "MONITOR_WRITE_UNCONFIRMED" });
+      return true;
+    },
+  });
+  await openMonitors(page);
+  await rowAction(page, "Edit", row.name);
+  const name = page.getByLabel("Name", { exact: true });
+  await name.fill("Search API v2");
+  const save = page.getByRole("button", { name: "Save changes", exact: true });
+  await save.click();
+  await expect(page.getByRole("alert")).toHaveText("The change did not start. Try again shortly.");
+  await expect(name).toHaveValue("Search API v2");
+  await expect(page.getByRole("button", { name: "Check server data" })).toHaveCount(0);
+  expect(writes).toBe(1);
+  await save.click();
+  const reconcile = page.getByRole("button", { name: "Check server data" });
+  await expect(reconcile).toBeVisible();
+  expect(writes).toBe(2);
+  await reconcile.click();
+  await expect(name).toHaveValue("Search API v2");
+  await expect(save).toBeEnabled();
+  expect(writes).toBe(2);
+  await save.click();
+  await expect(page.getByText("Monitor updated.", { exact: true })).toBeVisible();
+  expect(writes).toBe(3);
 });
 
 test("recovers from list errors and clears the session on a write 401", async ({ page }) => {

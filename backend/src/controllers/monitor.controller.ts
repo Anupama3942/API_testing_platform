@@ -3,6 +3,7 @@ import type { ErrorRequestHandler, Request, Response } from "express";
 import type { ZodError } from "zod";
 
 import * as monitors from "../services/monitor.service";
+import { MonitorWriteError } from "../monitoring/monitor-changes";
 import {
   createMonitorSchema,
   listMonitorsSchema,
@@ -11,6 +12,18 @@ import {
 } from "../validators/monitor.validator";
 
 type AuthenticatedResponse = Response<unknown, { userId: string }>;
+
+async function cancelOnClose<T>(res: Response, operation: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  res.once("close", abort);
+  if (res.destroyed) abort();
+  try {
+    return await operation(controller.signal);
+  } finally {
+    res.off("close", abort);
+  }
+}
 
 function sendValidationError(res: Response, error: ZodError): void {
   res.status(400).json({
@@ -69,7 +82,8 @@ export async function update(req: Request, res: AuthenticatedResponse): Promise<
     return;
   }
 
-  const data = await monitors.updateMonitor(res.locals.userId, params.data.id, body.data);
+  const data = await cancelOnClose(res, (signal) =>
+    monitors.updateMonitor(res.locals.userId, params.data.id, body.data, signal));
   res.status(200).json({ success: true, message: "Monitor updated", data });
 }
 
@@ -80,7 +94,7 @@ export async function remove(req: Request, res: AuthenticatedResponse): Promise<
     return;
   }
 
-  await monitors.deleteMonitor(res.locals.userId, params.data.id);
+  await cancelOnClose(res, (signal) => monitors.deleteMonitor(res.locals.userId, params.data.id, signal));
   res.status(204).end();
 }
 
@@ -92,6 +106,16 @@ export const handleMonitorError: ErrorRequestHandler = (error: unknown, _req, re
 
   if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
     res.status(404).json({ success: false, message: "Monitor unavailable" });
+    return;
+  }
+
+  if (error instanceof MonitorWriteError) {
+    const busy = error.code === "MONITOR_BUSY";
+    if (busy) res.set("Retry-After", "1");
+    res.status(503).json({
+      success: false, code: error.code,
+      message: busy ? "Monitor change temporarily unavailable" : "Monitor change outcome could not be confirmed",
+    });
     return;
   }
 

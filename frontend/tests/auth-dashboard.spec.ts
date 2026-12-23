@@ -19,8 +19,8 @@ function summary(total = 8, firstMonitorName = "Public API") {
     pagination: { page: 1, limit: 5, total, totalPages: Math.ceil(total / 5) },
     data: total === 0 ? [] : [
       { id: "monitor-fixture", name: firstMonitorName, method: "GET", status: "PENDING", isActive: true },
-      { id: "monitor-2", name: "Documentation", method: "HEAD", status: "UP", isActive: false },
-      { id: "monitor-3", name: "Search", method: "GET", status: "DOWN", isActive: true },
+      { id: "monitor-2", name: "Documentation", method: "HEAD", status: "UP", statusSource: "LIVE", isActive: false },
+      { id: "monitor-3", name: "Search", method: "GET", status: "DOWN", statusSource: "LIVE", isActive: true },
       { id: "monitor-4", name: "Gateway", method: "GET", status: "PENDING", isActive: true },
       { id: "monitor-5", name: "Catalog", method: "GET", status: "PENDING", isActive: true },
     ],
@@ -159,7 +159,7 @@ test("validates registration and verifies the profile before displaying the dash
   await expect(page).toHaveURL(/\/dashboard$/);
   await expect(page.getByText("8", { exact: true })).toBeVisible();
   await expect(page.getByRole("table")).toContainText("Public API");
-  await expect(page.getByRole("table")).toContainText("Pending");
+  await expect(page.getByRole("table")).toContainText("Not checked");
   await expect(page.getByText(profile.email)).toBeVisible();
   expect(seen.filter((item) => item.path === "/api/auth/me")).toEqual([
     { path: "/api/auth/me", authenticated: true, hasBody: false },

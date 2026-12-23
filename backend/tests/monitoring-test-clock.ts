@@ -1,9 +1,24 @@
+import { systemClock } from "../src/monitoring/contracts";
 import type { Clock } from "../src/monitoring/contracts";
 
 export function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((done) => { resolve = done; });
   return { promise, resolve };
+}
+
+export async function waitForEvent<T>(
+  event: Promise<T>, description: string, milliseconds = 2000, clock: Clock = systemClock,
+): Promise<T> {
+  let cancel = () => {};
+  try {
+    const deadline = new Promise<never>((_resolve, reject) => {
+      cancel = clock.schedule(() => reject(new Error(`Timed out waiting for ${description}`)), milliseconds);
+    });
+    return await Promise.race([event, deadline]);
+  } finally {
+    cancel();
+  }
 }
 
 export class TestClock implements Clock {

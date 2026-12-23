@@ -1,10 +1,9 @@
 import type { MonitorSummary as Summary } from "../api/contracts";
 import { Link } from "react-router";
 import Icon from "./Icon";
+import MonitorStoredStatus from "./MonitorStoredStatus";
 
 type SummaryState = { status: "loading" | "error" } | { status: "success"; data: Summary };
-
-const statusLabel = { UP: "Up", DOWN: "Down", PENDING: "Pending" } as const;
 
 export default function MonitorSummary({ state, retry }: { state: SummaryState; retry: () => void }) {
   return (
@@ -42,9 +41,7 @@ export default function MonitorSummary({ state, retry }: { state: SummaryState; 
                   {monitor.name}<span className="method-mobile secondary">{monitor.method}</span>
                 </th>
                 <td className="method-column"><span className="method">{monitor.method}</span></td>
-                <td><span className={`monitor-status status-${monitor.status.toLowerCase()}`}>
-                  <span className="status-dot" aria-hidden="true" />{statusLabel[monitor.status]}
-                </span></td>
+                <td><MonitorStoredStatus status={monitor.status} statusSource={monitor.statusSource} /></td>
                 <td className="activity">{monitor.isActive ? "Enabled" : "Disabled"}</td>
               </tr>
             ))}

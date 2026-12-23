@@ -19,11 +19,14 @@ export interface LoginResult {
   user: PublicUser;
 }
 
+export type CheckSource = "UNKNOWN" | "SIMULATED" | "LIVE";
+
 export interface MonitorRow {
   id: string;
   name: string;
   method: "GET" | "HEAD";
   status: "UP" | "DOWN" | "PENDING";
+  statusSource: CheckSource;
   isActive: boolean;
 }
 
@@ -49,6 +52,7 @@ export const monitorFieldNames = [
 export interface MonitorDetail extends MonitorFields {
   id: string;
   status: MonitorRow["status"];
+  statusSource: CheckSource;
 }
 
 export interface MonitorQuery {
@@ -124,7 +128,8 @@ function monitorRow(value: unknown): MonitorRow {
   if ((method !== "GET" && method !== "HEAD") ||
       (status !== "UP" && status !== "DOWN" && status !== "PENDING") ||
       typeof isActive !== "boolean") return invalid();
-  return { id: text(data.id), name: text(data.name), method, status, isActive };
+  const statusSource = data.statusSource === "SIMULATED" || data.statusSource === "LIVE" ? data.statusSource : "UNKNOWN";
+  return { id: text(data.id), name: text(data.name), method, status, statusSource, isActive };
 }
 
 export function readMonitorDetail(value: unknown): MonitorDetail {

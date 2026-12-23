@@ -6,10 +6,11 @@ import { createCheckRepository } from "../src/monitoring/check-repository";
 import { simulatedTransport } from "../src/monitoring/check-runner";
 import type { Candidate, CheckOutcome, ControlledTransport } from "../src/monitoring/contracts";
 import { readDestinationPolicy } from "../src/monitoring/destination-policy";
-import { monitorChanges } from "../src/monitoring/monitor-changes";
+import { monitorChanges, MonitorWriteError } from "../src/monitoring/monitor-changes";
+import { boundedTransaction, confirmMonitorTermination } from "../src/monitoring/monitor-transaction";
 import { MonitoringScheduler } from "../src/monitoring/scheduler";
 import { deleteMonitor, updateMonitor } from "../src/services/monitor.service";
-import { deferred, TestClock } from "./monitoring-test-clock";
+import { deferred, TestClock, waitForEvent } from "./monitoring-test-clock";
 
 const owners: string[] = [];
 const fixtureUrl = "https://service.test/health";
@@ -59,8 +60,8 @@ test("repository excludes disabled monitors and returns only the latest saved ch
   const disabled = await fixture(false);
   const recent = new Date("2025-01-01T01:00:00Z");
   await prisma.monitorCheck.createMany({ data: [
-    { monitorId: active.id, status: "DOWN", checkedAt: new Date("2025-01-01T00:00:00Z") },
-    { monitorId: active.id, status: "UP", checkedAt: recent },
+    { monitorId: active.id, status: "UP", source: "SIMULATED", checkedAt: new Date("2025-01-01T00:00:00Z") },
+    { monitorId: active.id, status: "DOWN", source: "SIMULATED", checkedAt: recent },
   ] });
   const candidates = await repo.candidates([active.id, disabled.id]);
   assert.deepEqual(candidates.map(({ id, latestCheck }) => ({ id, latestCheck })), [{ id: active.id, latestCheck: recent }]);
@@ -71,11 +72,13 @@ test("a confirmed check updates status and stores only result fields without cre
   const [snapshot] = await repo.candidates([row.id]);
   const attemptId = randomUUID();
   assert.equal(await repo.save(snapshot, attemptId, up, new AbortController().signal), "saved");
-  assert.equal((await prisma.monitor.findUniqueOrThrow({ where: { id: row.id } })).status, "UP");
+  const projection = await prisma.monitor.findUniqueOrThrow({ where: { id: row.id } });
+  assert.equal(projection.status, "UP");
+  assert.equal(projection.statusSource, "SIMULATED");
   const result = await prisma.monitorCheck.findUniqueOrThrow({ where: { id: attemptId } });
-  assert.deepEqual({ status: result.status, statusCode: result.statusCode, responseTime: result.responseTime,
+  assert.deepEqual({ status: result.status, source: result.source, statusCode: result.statusCode, responseTime: result.responseTime,
     diagnostic: result.errorMessage, monitorId: result.monitorId },
-  { status: "UP", statusCode: 200, responseTime: 12, diagnostic: null, monitorId: row.id });
+  { status: "UP", source: "SIMULATED", statusCode: 200, responseTime: 12, diagnostic: null, monitorId: row.id });
   assert.equal(await prisma.incident.count({ where: { monitorId: row.id } }), 0);
 });
 
@@ -85,8 +88,9 @@ test("a check insert failure rolls back the status update", async () => {
   const attemptId = randomUUID();
   await prisma.monitorCheck.create({ data: { id: attemptId, monitorId: existing.id, status: "DOWN" } });
   const [snapshot] = await repo.candidates([row.id]);
-  assert.equal(await repo.save(snapshot, attemptId, up, new AbortController().signal), "unconfirmed");
+  await assert.rejects(repo.save(snapshot, attemptId, up, new AbortController().signal), { code: "P2002" });
   assert.equal((await prisma.monitor.findUniqueOrThrow({ where: { id: row.id } })).status, "PENDING");
+  assert.equal((await prisma.monitor.findUniqueOrThrow({ where: { id: row.id } })).statusSource, "UNKNOWN");
   assert.equal(await prisma.monitorCheck.count({ where: { monitorId: row.id } }), 0);
 });
 
@@ -96,15 +100,17 @@ test("a lost commit acknowledgement is reconciled by stable attempt ID", async (
   let writes = 0;
   const transaction = new Proxy(prisma.$transaction.bind(prisma), {
     async apply(operation, thisArg, args) {
-      writes++;
-      await Reflect.apply(operation, thisArg, args);
-      throw new Error("Synthetic lost commit acknowledgement");
+      const result = await Reflect.apply(operation, thisArg, args);
+      if (writes++ === 0) throw new Error("Synthetic lost commit acknowledgement");
+      return result;
     },
   });
-  const wrapped = createCheckRepository({ monitor: prisma.monitor, monitorCheck: prisma.monitorCheck, $transaction: transaction });
+  const wrapped = createCheckRepository({ $transaction: transaction });
   const attemptId = randomUUID();
-  assert.equal(await wrapped.save(snapshot, attemptId, up, new AbortController().signal), "saved");
-  assert.equal(writes, 1);
+  await assert.rejects(wrapped.save(snapshot, attemptId, up, new AbortController().signal),
+    { code: "MONITOR_WRITE_UNCONFIRMED" });
+  assert.equal(await wrapped.reconcile(snapshot, attemptId), "saved");
+  assert.equal(writes, 2);
   assert.equal(await prisma.monitorCheck.count({ where: { id: attemptId, monitorId: row.id } }), 1);
 });
 
@@ -119,7 +125,7 @@ test("a stale configuration snapshot is rejected by the database predicate", asy
 test("a restarted scheduler uses persisted history and starts one normal check when due", async () => {
   const row = await fixture();
   const latest = new Date("2025-01-01T01:00:00Z");
-  await prisma.monitorCheck.create({ data: { monitorId: row.id, status: "UP", checkedAt: latest } });
+  await prisma.monitorCheck.create({ data: { monitorId: row.id, status: "UP", source: "SIMULATED", checkedAt: latest } });
   const clock = new TestClock(latest.getTime() + 50_000);
   const scans = [deferred<void>(), deferred<void>()];
   const saved = deferred<void>();
@@ -141,16 +147,69 @@ test("a restarted scheduler uses persisted history and starts one normal check w
   try {
     worker.start();
     clock.advance(5000);
-    await scans[0].promise;
+    await waitForEvent(scans[0].promise, "first persisted-history scan");
     await new Promise<void>((resolve) => setImmediate(resolve));
     assert.equal(calls, 0);
     clock.advance(5000);
-    await saved.promise;
+    await waitForEvent(saved.promise, "new due check persistence");
     assert.equal(calls, 1);
     assert.equal(await prisma.monitorCheck.count({ where: { monitorId: row.id } }), 2);
   } finally {
     await worker.stop();
   }
+});
+
+test("reconciliation does not accept the same monitor and attempt ID from a different source", async () => {
+  const row = await fixture();
+  const [snapshot] = await repo.candidates([row.id]);
+  const attemptId = randomUUID();
+  await prisma.monitorCheck.create({ data: { id: attemptId, monitorId: row.id, status: "UP" } });
+  assert.equal(await repo.reconcile(snapshot, attemptId), undefined);
+});
+
+test("schedule uses simulated history and the live query excludes unknown and simulated outcomes", async () => {
+  const row = await fixture();
+  const empty = await fixture();
+  const simulated = new Date("2025-01-01T00:00:00Z");
+  const newer = new Date(simulated.getTime() + 3600_000);
+  await prisma.monitorCheck.createMany({ data: [
+    { monitorId: row.id, source: "SIMULATED", status: "DOWN", checkedAt: simulated, responseTime: 500 },
+    { monitorId: row.id, status: "UP", checkedAt: newer, responseTime: 800 },
+    { monitorId: row.id, source: "LIVE", status: "UP", checkedAt: newer, responseTime: 12 },
+    { monitorId: row.id, source: "LIVE", status: "DOWN", checkedAt: newer, responseTime: 18 },
+    { monitorId: empty.id, source: "SIMULATED", status: "UP", checkedAt: newer, responseTime: 500 },
+  ] });
+  // A monitor without simulated history is due even with newer other-source records.
+  const otherSourceOnly = await fixture();
+  await prisma.monitorCheck.create({ data: {
+    monitorId: otherSourceOnly.id, status: "UP", source: "LIVE", checkedAt: newer,
+  } });
+  const candidates = await repo.candidates([row.id, otherSourceOnly.id]);
+  assert.equal(candidates.find(({ id }) => id === row.id)?.latestCheck?.getTime(), simulated.getTime());
+  assert.equal(candidates.find(({ id }) => id === otherSourceOnly.id)?.latestCheck, null);
+
+  const live = { monitorId: row.id, source: "LIVE" } as const;
+  assert.equal(await prisma.monitorCheck.count({ where: live }), 2);
+  assert.equal(await prisma.monitorCheck.count({ where: { ...live, status: "UP" } }), 1);
+  const latency = await prisma.monitorCheck.aggregate({ where: live, _avg: { responseTime: true } });
+  assert.equal(latency._avg.responseTime, 15);
+  const noLive = await prisma.monitorCheck.aggregate({
+    where: { ...live, monitorId: empty.id }, _count: true, _avg: { responseTime: true },
+  });
+  assert.deepEqual(noLive, { _avg: { responseTime: null }, _count: 0 });
+});
+
+test("status-preserving edits retain the source and a configuration reset clears it", async () => {
+  const row = await fixture();
+  const [snapshot] = await repo.candidates([row.id]);
+  assert.equal(await repo.save(snapshot, randomUUID(), up, new AbortController().signal), "saved");
+  const retained = await updateMonitor(row.userId, row.id, { name: "Renamed", interval: 120, isActive: false });
+  assert.equal(retained.statusSource, "SIMULATED");
+  assert.equal(retained.status, "UP");
+  const reset = await updateMonitor(row.userId, row.id, { expectedStatus: 204 });
+  assert.equal(reset.statusSource, "UNKNOWN");
+  assert.equal(reset.status, "PENDING");
+  assert.equal(await prisma.monitorCheck.count({ where: { monitorId: row.id, source: "SIMULATED" } }), 1);
 });
 
 async function holdAttempt(row: Awaited<ReturnType<typeof fixture>>) {
@@ -176,7 +235,13 @@ async function holdAttempt(row: Awaited<ReturnType<typeof fixture>>) {
   });
   worker.start();
   clock.advance(5000);
-  return { worker, signal: await started.promise, response, cancelled, scanComplete };
+  try {
+    return { worker, signal: await waitForEvent(started.promise, "fixture transport start"), response, cancelled, scanComplete };
+  } catch (error) {
+    response.resolve(200);
+    await worker.stop();
+    throw error;
+  }
 }
 
 test("a check-setting edit and a disable/re-enable race cancel obsolete attempts", async () => {
@@ -213,8 +278,8 @@ test("monitor and account deletion leave no orphan check after an in-flight atte
       attempt.response.resolve(200);
       // Direct account deletion has no in-process notification. Let the guarded commit reject it.
       if (deleteAccount) {
-        await attempt.scanComplete.promise;
-        await attempt.cancelled.promise;
+        await waitForEvent(attempt.scanComplete.promise, "account deletion guarded save");
+        await waitForEvent(attempt.cancelled.promise, "account deletion stale result diagnostic");
       }
       await attempt.worker.stop();
       assert.equal(await prisma.monitorCheck.count({ where: { monitorId: row.id } }), 0);
@@ -222,5 +287,85 @@ test("monitor and account deletion leave no orphan check after an in-flight atte
       attempt.response.resolve(200);
       await attempt.worker.stop();
     }
+  }
+});
+
+test("ownership is rejected before waiting and off mode bypasses the processing gate", async () => {
+  const row = await fixture();
+  const other = await fixture();
+  const held = deferred<void>();
+  const previous = monitorChanges.enabled;
+  const active = monitorChanges.exclusive(row.id, () => held.promise);
+  try {
+    monitorChanges.enabled = true;
+    await assert.rejects(updateMonitor(other.userId, row.id, { name: "Unauthorised" }), { code: "P2025" });
+    await assert.rejects(deleteMonitor(other.userId, row.id), { code: "P2025" });
+    monitorChanges.enabled = false;
+    assert.equal((await updateMonitor(row.userId, row.id, { name: "Off mode edit" })).name, "Off mode edit");
+  } finally {
+    monitorChanges.enabled = previous;
+    held.resolve();
+    await active;
+  }
+});
+
+test("PostgreSQL terminates a locked write, which stays quarantined until a database fence is acquired", async () => {
+  const row = await fixture();
+  const held = deferred<void>();
+  const locked = deferred<void>();
+  const previous = monitorChanges.enabled;
+  const blocking = prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM monitors WHERE id = ${row.id}::uuid FOR UPDATE`;
+    locked.resolve();
+    await waitForEvent(held.promise, "release row-lock fixture", 3000);
+  }, { timeout: 4000 });
+  try {
+    monitorChanges.enabled = true;
+    await waitForEvent(locked.promise, "fixture row lock");
+    const write = assert.rejects(updateMonitor(row.userId, row.id, { name: "Blocked edit" }),
+      { code: "MONITOR_WRITE_UNCONFIRMED" });
+    await waitForEvent(write, "PostgreSQL lock timeout", 1400);
+    assert.equal(monitorChanges.isQuarantined(row.id), true);
+    await assert.rejects(updateMonitor(row.userId, row.id, { name: "No overlapping edit" }), { code: "MONITOR_BUSY" });
+    assert.equal((await prisma.monitor.findUniqueOrThrow({ where: { id: row.id } })).name, row.name);
+    await monitorChanges.reconcile();
+    assert.equal(monitorChanges.isQuarantined(row.id), false);
+    held.resolve();
+    await blocking;
+    assert.equal((await updateMonitor(row.userId, row.id, { name: "Deliberate retry" })).name, "Deliberate retry");
+  } finally {
+    held.resolve();
+    await blocking;
+    await monitorChanges.reconcile();
+    monitorChanges.enabled = previous;
+  }
+});
+
+test("database fencing cannot release protection while the previous session can still write", async () => {
+  const row = await fixture();
+  const held = deferred<void>();
+  const locked = deferred<void>();
+  const blocking = boundedTransaction(prisma, async (tx) => {
+    const key = `monitor-write:${row.id}`;
+    await tx.$queryRaw`SELECT pg_try_advisory_xact_lock(hashtextextended(${key}, 0)) AS locked`;
+    locked.resolve();
+    await waitForEvent(held.promise, "release advisory-lock fixture");
+  });
+  try {
+    await waitForEvent(locked.promise, "fixture advisory lock");
+    await assert.rejects(monitorChanges.exclusive(row.id, async () => {
+      throw new MonitorWriteError("MONITOR_WRITE_UNCONFIRMED",
+        async () => await confirmMonitorTermination(prisma, row.id, async () => true) === true);
+    }), { code: "MONITOR_WRITE_UNCONFIRMED" });
+    await monitorChanges.reconcile();
+    assert.equal(monitorChanges.isQuarantined(row.id), true);
+    held.resolve();
+    await blocking;
+    await monitorChanges.reconcile();
+    assert.equal(monitorChanges.isQuarantined(row.id), false);
+  } finally {
+    held.resolve();
+    await blocking;
+    await monitorChanges.reconcile();
   }
 });

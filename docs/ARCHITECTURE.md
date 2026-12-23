@@ -60,4 +60,4 @@ flowchart TD
     Request --> Store["Persist check and update current monitor atomically"]
 ```
 
-The single-process scheduler and fixture transport are implemented and disabled by default. Real transport, incident transitions, and email delivery belong to later work. See the [Day 07 design and lifecycle](day-07-monitoring-engine.md) and [outbound security gate](SECURITY_DESIGN.md#outbound-monitoring).
+Ordinary startup leaves monitoring off. A simulated deployment verifies the database boundary and provenance schema before binding HTTP. Its API and worker share a protected socket pool and recheck proof within each database transaction. The fixture writer stores only `SIMULATED` results and updates the monitor projection atomically. Real transport, incident transitions, and email delivery belong to later work. See the [Day 07 design and lifecycle](day-07-monitoring-engine.md) and [outbound security gate](SECURITY_DESIGN.md#outbound-monitoring).
