@@ -9,7 +9,7 @@ import type { CheckResponse, CheckTransport } from "./contracts";
 import { MAX_LIVE_ADDRESSES, publicAddress } from "./live-destination-policy";
 import type { LivePolicy, LiveTarget } from "./live-destination-policy";
 
-interface LiveNetwork {
+export interface LiveNetwork {
   resolve(hostname: string, signal: AbortSignal): Promise<readonly string[]>;
   connect(options: ConnectionOptions): TLSSocket;
   request(options: RequestOptions, onResponse: (response: IncomingMessage) => void): ClientRequest;
@@ -144,7 +144,7 @@ export function createLiveTransport(policy: LivePolicy, network: LiveNetwork = d
         }
         const pending = beginRequest(network, {
           hostname: endpoint.hostname, port: 443, path: endpoint.path, method,
-          createConnection: () => socket, signal, maxHeaderSize: 8192, insecureHTTPParser: false,
+          agent: false, createConnection: () => socket, signal, maxHeaderSize: 8192, insecureHTTPParser: false,
           headers: { Host: endpoint.hostname, Connection: "close" },
         });
         try { await pending.sent; }
