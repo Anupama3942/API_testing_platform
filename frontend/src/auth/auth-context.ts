@@ -15,6 +15,10 @@ import type {
   MonitorList,
   MonitorQuery,
   MonitorSummary,
+  NotificationItem,
+  NotificationListData,
+  NotificationListQuery,
+  NotificationUnreadData,
   PublicUser,
 } from "../api/contracts";
 
@@ -38,6 +42,9 @@ interface AuthContextValue {
   getMonitorChecks: (id: string, query: MonitorChecksQuery, signal: AbortSignal) => Promise<MonitorChecksResult>;
   listIncidents: (query: IncidentListQuery, signal: AbortSignal) => Promise<IncidentListData>;
   getIncident: (id: string, signal: AbortSignal) => Promise<IncidentDetailData>;
+  listNotifications: (query: NotificationListQuery, signal: AbortSignal) => Promise<NotificationListData>;
+  getUnreadNotificationCount: (signal: AbortSignal) => Promise<NotificationUnreadData>;
+  markNotificationRead: (id: string, signal: AbortSignal) => Promise<NotificationItem>;
 }
 
 export const AuthContext = createContext<AuthContextValue | null>(null);

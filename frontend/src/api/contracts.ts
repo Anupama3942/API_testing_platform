@@ -879,3 +879,157 @@ export function readIncidentDetail(value: unknown): IncidentDetailData {
   if (incident.source !== provenance.source) return invalid();
   return { provenance, incident };
 }
+
+export type NotificationEventType = "INCIDENT_OPENED" | "INCIDENT_RESOLVED";
+
+export interface NotificationProvenance {
+  source: CheckSource;
+  provenanceClass: CheckProvenanceClass;
+  eligibleForLiveAlerts: boolean;
+  attestationStatus: "UNATTESTED";
+  disclaimer: string;
+}
+
+export interface NotificationIncidentSummary {
+  id: string;
+  status: IncidentStatus;
+  errorCode: SafeCheckErrorCode | null;
+  startedAt: string;
+  resolvedAt: string | null;
+  monitor: AnalyticsMonitorProjection;
+}
+
+export interface NotificationItem {
+  id: string;
+  incidentId: string;
+  eventType: NotificationEventType;
+  source: CheckSource;
+  provenance: NotificationProvenance;
+  title: string;
+  message: string;
+  isRead: boolean;
+  readAt: string | null;
+  createdAt: string;
+  incident: NotificationIncidentSummary;
+}
+
+export interface NotificationUnreadData {
+  unreadCount: number;
+  unreadBySource: ProvenanceCounts;
+}
+
+export interface NotificationListData extends NotificationUnreadData {
+  notifications: NotificationItem[];
+  pagination: PaginationMeta;
+}
+
+export interface NotificationListQuery {
+  source?: CheckSource;
+  eventType?: NotificationEventType;
+  unreadOnly?: boolean;
+  page: number;
+  limit: number;
+}
+
+function readNotificationProvenance(value: unknown): NotificationProvenance {
+  const data = record(value);
+  const source = strictCheckSource(data.source);
+  const expectedClass: CheckProvenanceClass =
+    source === "LIVE"
+      ? "LIVE_RECORDED"
+      : source === "SIMULATED"
+        ? "SIMULATED_FIXTURE"
+        : "UNKNOWN_LEGACY";
+  if (
+    data.provenanceClass !== expectedClass ||
+    typeof data.eligibleForLiveAlerts !== "boolean" ||
+    data.eligibleForLiveAlerts !== (source === "LIVE") ||
+    data.attestationStatus !== "UNATTESTED"
+  ) {
+    return invalid();
+  }
+  return {
+    source,
+    provenanceClass: expectedClass,
+    eligibleForLiveAlerts: data.eligibleForLiveAlerts,
+    attestationStatus: "UNATTESTED",
+    disclaimer: text(data.disclaimer),
+  };
+}
+
+function readNotificationItem(value: unknown): NotificationItem {
+  const data = record(value);
+  const id = text(data.id);
+  const incidentId = text(data.incidentId);
+  const source = strictCheckSource(data.source);
+  const provenance = readNotificationProvenance(data.provenance);
+  const eventType =
+    data.eventType === "INCIDENT_OPENED" || data.eventType === "INCIDENT_RESOLVED"
+      ? data.eventType
+      : invalid();
+  if (!isMonitorId(id) || !isMonitorId(incidentId) || provenance.source !== source) {
+    return invalid();
+  }
+  if (typeof data.isRead !== "boolean") return invalid();
+  const readAt = data.readAt === null ? null : date(data.readAt);
+  if (data.isRead !== (readAt !== null)) return invalid();
+
+  const inc = record(data.incident);
+  const incId = text(inc.id);
+  if (!isMonitorId(incId) || incId !== incidentId) return invalid();
+  const incStatus = inc.status === "OPEN" || inc.status === "RESOLVED" ? inc.status : invalid();
+  const incStartedAt = date(inc.startedAt);
+  const incResolvedAt = inc.resolvedAt === null ? null : date(inc.resolvedAt);
+  const monitor = readMonitorProjection(inc.monitor);
+
+  return {
+    id,
+    incidentId,
+    eventType,
+    source,
+    provenance,
+    title: text(data.title),
+    message: text(data.message),
+    isRead: data.isRead,
+    readAt,
+    createdAt: date(data.createdAt),
+    incident: {
+      id: incId,
+      status: incStatus,
+      errorCode: readCheckErrorCode(inc.errorCode),
+      startedAt: incStartedAt,
+      resolvedAt: incResolvedAt,
+      monitor,
+    },
+  };
+}
+
+export function readNotificationUnreadCount(value: unknown): NotificationUnreadData {
+  const data = record(success(value).data);
+  const unreadCount = integer(data.unreadCount, 0);
+  const unreadBySource = readProvenanceCounts(data.unreadBySource);
+  return { unreadCount, unreadBySource };
+}
+
+export function readNotificationList(value: unknown): NotificationListData {
+  const data = record(success(value).data);
+  const unreadCount = integer(data.unreadCount, 0);
+  const unreadBySource = readProvenanceCounts(data.unreadBySource);
+  const pagination = readPagination(data.pagination, 500, 100, 10_000);
+  const expectedLength = pagination.page > pagination.totalPages
+    ? 0
+    : Math.min(pagination.limit, pagination.total - (pagination.page - 1) * pagination.limit);
+  if (!Array.isArray(data.notifications) || data.notifications.length !== expectedLength) {
+    return invalid();
+  }
+  return {
+    notifications: data.notifications.map(readNotificationItem),
+    unreadCount,
+    unreadBySource,
+    pagination,
+  };
+}
+
+export function readNotificationItemResponse(value: unknown): NotificationItem {
+  return readNotificationItem(success(value).data);
+}

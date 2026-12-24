@@ -48,7 +48,7 @@ async function fixture(page: Page, rows: MonitorDetail[], options: {
     const method = request.method();
     if (method === "OPTIONS") return route.fulfill({ status: 204, headers });
     const reply = (status: number, json?: unknown) => route.fulfill({ status, headers, json });
-    const protectedApi = path.startsWith("/api/monitors") || path === "/api/auth/me";
+    const protectedApi = path.startsWith("/api/monitors") || path === "/api/auth/me" || path === "/api/notifications/unread-count";
     const auth = request.headers().authorization;
     expect(protectedApi ? auth === `Bearer ${bearer}` : auth === undefined).toBe(true);
     const body = path.startsWith("/api/monitors") && (method === "POST" || method === "PATCH")
@@ -61,6 +61,9 @@ async function fixture(page: Page, rows: MonitorDetail[], options: {
       success: true, data: { accessToken: bearer, tokenType: "Bearer", user: profile },
     });
     if (path === "/api/auth/me") return reply(200, { success: true, data: profile });
+    if (path === "/api/notifications/unread-count" && method === "GET") return reply(200, {
+      success: true, data: { unreadCount: 0, unreadBySource: { LIVE: 0, SIMULATED: 0, UNKNOWN: 0 } },
+    });
     if (path === "/api/health") return reply(200, { status: "UP", service: "API", version: "1", timestamp });
     if (path === "/api/health/database") return reply(200, {
       status: "UP", connection: "CONNECTED", responseTime: 9, unit: "ms", timestamp,

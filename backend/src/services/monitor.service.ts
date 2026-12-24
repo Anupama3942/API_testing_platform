@@ -126,7 +126,7 @@ export async function updateMonitor(userId: string, id: string, input: UpdateMon
       },
     });
     if (resetAt) {
-      await resolveIncidentsOnConfigReset(tx, key, resetAt);
+      await resolveIncidentsOnConfigReset(tx, userId, key, resetAt);
     }
     return {
       monitor,

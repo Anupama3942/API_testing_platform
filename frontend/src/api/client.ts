@@ -1,11 +1,12 @@
 import {
   isMonitorId, monitorValidationFields, readAnalyticsOverview, readDatabaseHealth,
   readIncidentDetail, readIncidentList, readLogin, readMonitorAnalytics, readMonitorChecks,
-  readMonitorDetail, readMonitorList, readMonitorSummary, readPlatformHealth, readProfile,
+  readMonitorDetail, readMonitorList, readMonitorSummary, readNotificationItemResponse,
+  readNotificationList, readNotificationUnreadCount, readPlatformHealth, readProfile,
 } from "./contracts";
 import type {
   AnalyticsOverviewQuery, Credentials, IncidentListQuery, MonitorAnalyticsQuery,
-  MonitorChecksQuery, MonitorFields, MonitorQuery, Registration,
+  MonitorChecksQuery, MonitorFields, MonitorQuery, NotificationListQuery, Registration,
 } from "./contracts";
 
 function resolveOrigin(value: string | undefined): string | null {
@@ -59,6 +60,24 @@ interface RequestOptions {
 const monitorPath = "/api/monitors";
 const analyticsOverviewBasePath = "/api/analytics/overview";
 const incidentsBasePath = "/api/incidents";
+const notificationsBasePath = "/api/notifications";
+const notificationsUnreadPath = "/api/notifications/unread-count";
+
+function notificationReadPath(id: string) {
+  if (!isMonitorId(id)) throw new ApiError("configuration");
+  return `${notificationsBasePath}/${id}/read`;
+}
+
+function notificationsListPath(query: NotificationListQuery) {
+  const params = new URLSearchParams({
+    page: String(query.page),
+    limit: String(query.limit),
+  });
+  if (query.source) params.set("source", query.source);
+  if (query.eventType) params.set("eventType", query.eventType);
+  if (query.unreadOnly !== undefined) params.set("unreadOnly", String(query.unreadOnly));
+  return `${notificationsBasePath}?${params}`;
+}
 
 function incidentItemPath(id: string) {
   if (!isMonitorId(id)) throw new ApiError("configuration");
@@ -132,7 +151,13 @@ async function request<T>(
   const analyticsOverviewEndpoint = url.pathname === analyticsOverviewBasePath;
   const incidentMatch = /^\/api\/incidents\/([^/]+)$/.exec(url.pathname);
   const incidentEndpoint = url.pathname === incidentsBasePath || !!(incidentMatch && isMonitorId(incidentMatch[1]));
-  const protectedEndpoint = monitorEndpoint || analyticsOverviewEndpoint || incidentEndpoint;
+  const notificationReadMatch = /^\/api\/notifications\/([^/]+)\/read$/.exec(url.pathname);
+  const notificationEndpoint =
+    url.pathname === notificationsBasePath ||
+    url.pathname === notificationsUnreadPath ||
+    !!(notificationReadMatch && isMonitorId(notificationReadMatch[1]));
+  const protectedEndpoint =
+    monitorEndpoint || analyticsOverviewEndpoint || incidentEndpoint || notificationEndpoint;
   if (options.token !== undefined) {
     if (url.origin !== apiOrigin ||
         (url.pathname !== "/api/auth/me" && !protectedEndpoint)) {
@@ -219,6 +244,12 @@ export const api = {
     request({ path: incidentsListPath(query), token, signal }, readIncidentList, [200]),
   getIncident: (token: string, id: string, signal: AbortSignal) =>
     request({ path: incidentItemPath(id), token, signal }, readIncidentDetail, [200]),
+  listNotifications: (token: string, query: NotificationListQuery, signal: AbortSignal) =>
+    request({ path: notificationsListPath(query), token, signal }, readNotificationList, [200]),
+  unreadNotificationCount: (token: string, signal: AbortSignal) =>
+    request({ path: notificationsUnreadPath, token, signal }, readNotificationUnreadCount, [200]),
+  markNotificationRead: (token: string, id: string, signal: AbortSignal) =>
+    request({ path: notificationReadPath(id), token, method: "PATCH", signal }, readNotificationItemResponse, [200]),
   platformHealth: (signal: AbortSignal) =>
     request({ path: "/api/health", signal }, readPlatformHealth, [200]),
   databaseHealth: (signal: AbortSignal) =>

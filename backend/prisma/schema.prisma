@@ -45,6 +45,11 @@ enum IncidentResolutionReason {
   LEGACY_UNKNOWN
 }
 
+enum NotificationEventType {
+  INCIDENT_OPENED
+  INCIDENT_RESOLVED
+}
+
 // ========================================
 // USER MODEL
 // ========================================
@@ -55,7 +60,8 @@ model User {
   email        String @unique
   passwordHash String
 
-  monitors Monitor[]
+  monitors      Monitor[]
+  notifications Notification[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -156,8 +162,35 @@ model Incident {
   openedByCheck   MonitorCheck? @relation("IncidentOpenedByCheck", fields: [openedByCheckId], references: [id], onDelete: SetNull)
   lastCheck       MonitorCheck? @relation("IncidentLastCheck", fields: [lastCheckId], references: [id], onDelete: SetNull)
   resolvedByCheck MonitorCheck? @relation("IncidentResolvedByCheck", fields: [resolvedByCheckId], references: [id], onDelete: SetNull)
+  notifications   Notification[]
 
   @@index([monitorId, status])
   @@index([monitorId, source, startedAt(sort: Desc), id(sort: Desc)])
   @@map("incidents")
+}
+
+// ========================================
+// NOTIFICATION MODEL
+// ========================================
+
+model Notification {
+  id         String @id @default(uuid()) @db.Uuid
+  userId     String @db.Uuid
+  incidentId String @db.Uuid
+
+  eventType NotificationEventType
+  source    CheckSource           @default(UNKNOWN)
+  title     String
+  message   String
+
+  createdAt DateTime  @default(now())
+  readAt    DateTime?
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  incident Incident @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+
+  @@unique([incidentId, eventType])
+  @@index([userId, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([userId, readAt])
+  @@map("notifications")
 }

@@ -4,6 +4,7 @@ import { NavLink, useLocation } from "react-router";
 import { useAuth } from "../auth/auth-context";
 import Brand from "./Brand";
 import Icon from "./Icon";
+import NotificationBell from "./NotificationBell";
 
 export default function AppShell({ children, name }: { children: ReactNode; name: string }) {
   const { signOut } = useAuth();
@@ -31,6 +32,7 @@ export default function AppShell({ children, name }: { children: ReactNode; name
           <span className="header-label">API Monitoring</span>
         </div>
         <div className="header-account">
+          <NotificationBell />
           <span className="header-user">{name}</span>
           <button type="button" className="button button-secondary" onClick={signOut}>
             <Icon name="logout" /> Sign out
@@ -45,6 +47,7 @@ export default function AppShell({ children, name }: { children: ReactNode; name
           <NavLink to="/monitors" end onClick={() => setExpanded(false)}><Icon name="list" /> Monitors</NavLink>
           <NavLink to="/analytics" onClick={() => setExpanded(false)}><Icon name="chart" /> Analytics</NavLink>
           <NavLink to="/incidents" onClick={() => setExpanded(false)}><Icon name="alert" /> Incidents</NavLink>
+          <NavLink to="/notifications" onClick={() => setExpanded(false)}><Icon name="bell" /> Notifications</NavLink>
           {overview && <>
             <a href="#recent-monitors" onClick={() => setExpanded(false)}><Icon name="list" /> Recent monitors</a>
             <a href="#system-health" onClick={() => setExpanded(false)}><Icon name="pulse" /> System health</a>

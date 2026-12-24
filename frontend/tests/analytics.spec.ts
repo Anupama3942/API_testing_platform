@@ -345,7 +345,8 @@ async function mockApi(
     const isProtected =
       url.pathname === "/api/auth/me" ||
       url.pathname.startsWith("/api/monitors") ||
-      url.pathname.startsWith("/api/analytics");
+      url.pathname.startsWith("/api/analytics") ||
+      url.pathname.startsWith("/api/notifications");
     expect(isProtected ? auth === `Bearer ${bearer}` : auth === undefined).toBe(true);
 
     const seenReq = { path: url.pathname, search: url.searchParams, hasAuth: Boolean(auth) };

@@ -13,6 +13,7 @@ const paths = {
   plus: "M12 5v14M5 12h14",
   chart: "M4 19h16M7 16V9m5 7V5m5 11v-4",
   alert: "M12 9v4m0 4h.01M10.3 3.9 2.2 18a2 2 0 0 0 1.7 3h16.2a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z",
+  bell: "M18 8a6 6 0 1 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M13.73 21a2 2 0 0 1-3.46 0",
 } as const;
 
 export default function Icon({ name }: { name: keyof typeof paths }) {
