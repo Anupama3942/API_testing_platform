@@ -5,13 +5,14 @@ import cors from "cors";
 import healthRoutes from "./routes/health.routes";
 import authRoutes from "./routes/auth.routes";
 import analyticsRoutes from "./routes/analytics.routes";
+import incidentRoutes from "./routes/incident.routes";
 import monitorRoutes from "./routes/monitor.routes";
 
 const app = express();
 
 app.disable("x-powered-by");
 
-app.use(["/api/auth", "/api/monitors", "/api/analytics"], (_req, res, next) => {
+app.use(["/api/auth", "/api/monitors", "/api/analytics", "/api/incidents"], (_req, res, next) => {
   res.set("Cache-Control", "no-store");
   next();
 });
@@ -24,9 +25,10 @@ app.use(
   })
 );
 
-// Authenticate monitor and analytics requests before parsing their bodies.
+// Authenticate monitor, analytics, and incident requests before parsing their bodies.
 app.use("/api/monitors", monitorRoutes);
 app.use("/api/analytics", analyticsRoutes);
+app.use("/api/incidents", incidentRoutes);
 
 // JSON middleware
 

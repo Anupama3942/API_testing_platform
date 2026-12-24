@@ -130,10 +130,50 @@ test("live operator configuration rejects invalid URLs, unsafe endpoints, scoped
     "https://api.fixture.example.org/a\\b",
   ]) assert.equal(readLivePolicy(config(url)), null, url);
   assert.equal(readLivePolicy({ ...config(), MONITORING_LIVE_EGRESS: undefined }), null);
-  for (const key of ["HTTP_PROXY", "https_proxy", "ALL_PROXY", "NODE_USE_ENV_PROXY"]) {
+  for (const key of [
+    "HTTP_PROXY", "https_proxy", "ALL_PROXY", "NO_PROXY", "no_proxy",
+    "NODE_USE_ENV_PROXY", "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR",
+  ]) {
     assert.equal(readLivePolicy({ ...config(), [key]: "configured" }), null, key);
   }
+  for (const flag of [
+    "--use-env-proxy", "--use-openssl-ca", "--use-bundled-ca",
+    "--tls-min-v1.0", "--tls-min-v1.1", "--tls-cipher-list=DEFAULT",
+  ]) {
+    assert.equal(readLivePolicy({ ...config(), NODE_OPTIONS: flag }), null, flag);
+  }
   assert.equal(readLivePolicy({ ...config(), NODE_TLS_REJECT_UNAUTHORIZED: "0" }), null);
+  assert.equal(readLivePolicy(config(), { allowedHosts: ["httpbin.org"] }), null);
+  assert.equal(readLivePolicy(config(), { allowedHosts: [] }), null);
+  assert.equal(readLivePolicy(config(), { allowedUrls: ["https://httpbin.org/status/200"] }), null);
+  assert.equal(readLivePolicy(config(), { allowedUrls: [] }), null);
+  assert.equal(readLivePolicy(config(), { allowedMethods: ["HEAD"] }), null);
+  assert.equal(readLivePolicy(config(), { allowedMethods: [] }), null);
+  assert.equal(readLivePolicy(config(), { maxGrants: 0 }), null);
+  assert.equal(readLivePolicy(config(), { maxGrants: 21 }), null);
+  const twoGrants = {
+    MONITORING_LIVE_EGRESS: "restricted",
+    MONITORING_LIVE_GRANTS_JSON: JSON.stringify([
+      { monitorId: target.id, userId: target.userId, url: target.url, method: "GET", addresses: [address] },
+      { monitorId: randomUUID(), userId: target.userId, url: target.url, method: "GET", addresses: [address] },
+    ]),
+  };
+  assert.equal(readLivePolicy(twoGrants, { maxGrants: 1 }), null);
+  assert.ok(readLivePolicy(twoGrants, { maxGrants: 2 }));
+  const urlA = "https://alpha.fixture.example.org/health";
+  const urlB = "https://beta.fixture.example.org/";
+  const pairEnv = {
+    MONITORING_LIVE_EGRESS: "restricted",
+    MONITORING_LIVE_GRANTS_JSON: JSON.stringify([
+      { monitorId: target.id, userId: target.userId, url: urlA, method: "GET", addresses: [address] },
+      { monitorId: randomUUID(), userId: target.userId, url: urlB, method: "HEAD", addresses: [ipv6] },
+    ]),
+  };
+  assert.ok(readLivePolicy(pairEnv, { allowedTargets: [{ url: urlA, method: "GET" }, { url: urlB, method: "HEAD" }] }));
+  assert.equal(readLivePolicy(pairEnv, { allowedTargets: [{ url: urlA, method: "HEAD" }, { url: urlB, method: "GET" }] }), null);
+  assert.equal(readLivePolicy(pairEnv, { allowedTargets: [] }), null);
+  assert.equal(readLivePolicy(pairEnv, { allowedTargets: [{ url: urlA, method: "GET" }, { url: urlA, method: "GET" }] }), null);
+  assert.equal(readLivePolicy(pairEnv, { allowedTargets: [{ url: "http://alpha.fixture.example.org/health", method: "GET" }] }), null);
   assert.equal(readLivePolicy(config(target.url, { method: "POST" })), null);
   assert.equal(readLivePolicy(config(target.url, { addresses: ["169.254.169.254"] })), null);
   assert.equal(readLivePolicy(config(target.url, { headers: {} })), null);
@@ -168,9 +208,10 @@ test("GET and HEAD connect to validated IPs, keep the TLS hostname, and discard 
       servername: "api.fixture.example.org", rejectUnauthorized: true,
       minVersion: "TLSv1.2", ALPNProtocols: ["http/1.1"] });
     assert.deepEqual({ method: f.requests[0].method, hostname: f.requests[0].hostname,
-      path: f.requests[0].path, headers: f.requests[0].headers, limit: f.requests[0].maxHeaderSize },
+      path: f.requests[0].path, headers: f.requests[0].headers, limit: f.requests[0].maxHeaderSize,
+      agent: f.requests[0].agent },
     { method, hostname: "api.fixture.example.org", path: "/ready",
-      headers: { Host: "api.fixture.example.org", Connection: "close" }, limit: 8192 });
+      headers: { Host: "api.fixture.example.org", Connection: "close" }, limit: 8192, agent: false });
     assert.equal(f.bodiesDiscarded, 1);
     assert.equal(f.closures, 1);
   }
@@ -346,6 +387,48 @@ test("stopping the live scheduler waits for its socket and discards cancelled re
     assert.equal(f.closures, 1);
     assert.equal(f.requests.length, 1);
     assert.equal(saved, 0);
+  } finally {
+    await worker.stop();
+  }
+});
+
+test("scheduler enforces minimum interval and failure backoff floors when configured", async () => {
+  const clock = new TestClock();
+  const policy = configure();
+  const latest = new Date(clock.wallTime() - 10_000);
+  const candidate = { ...target, timeout: 5000, expectedStatus: 204, interval: 10, updatedAt: new Date(clock.wallTime() - 100_000), latestCheck: latest };
+  let isCurrentCalls = 0;
+  const worker = new MonitoringScheduler({
+    clock, policy, transport: createLiveTransport(policy, fixture().network), changes: new MonitorChanges(clock),
+    minimumIntervalSeconds: 60,
+    minimumBackoffMs: 60_000,
+    report: () => {},
+    repository: {
+      candidates: async () => [candidate],
+      isCurrent: async () => { isCurrentCalls++; throw new Error("Simulated transient error"); },
+      reconcile: async () => undefined,
+      save: async () => "saved",
+    },
+  });
+  try {
+    worker.start();
+    // latestCheck was 10s ago, interval is 10s, but floor is 60s -> must NOT run before +50s.
+    clock.advance(45_000);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(isCurrentCalls, 0);
+
+    clock.advance(5_000);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(isCurrentCalls, 1);
+
+    // After failure, minimumBackoffMs=60_000 prevents retrying on 5s..20s ticks.
+    clock.advance(55_000);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(isCurrentCalls, 1);
+
+    clock.advance(5_000);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(isCurrentCalls, 2);
   } finally {
     await worker.stop();
   }

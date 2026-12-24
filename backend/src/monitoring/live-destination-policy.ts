@@ -56,31 +56,83 @@ export interface LivePolicy extends DestinationPolicy<LiveTarget> {
   authorize(target: LiveTarget): LiveEndpoint | null;
 }
 
+export interface LivePolicyTarget {
+  readonly url: string;
+  readonly method: LiveTarget["method"];
+}
+
+export interface LivePolicyOptions {
+  readonly allowedHosts?: readonly string[];
+  readonly allowedUrls?: readonly string[];
+  readonly allowedMethods?: readonly LiveTarget["method"][];
+  readonly allowedTargets?: readonly LivePolicyTarget[];
+  readonly maxGrants?: number;
+}
+
 const liveGrant = z.strictObject({
   ...grantFields,
   addresses: z.array(z.string().max(45)).min(1).max(MAX_LIVE_ADDRESSES),
 });
 
-export function readLivePolicy(environment: NodeJS.ProcessEnv): LivePolicy | null {
+function hasUnsafeEnvironment(environment: NodeJS.ProcessEnv): boolean {
+  return Object.entries(environment).some(([name, value]) => {
+    if (!value) return false;
+    if (/^(?:HTTP|HTTPS|ALL|NO)_PROXY$/i.test(name)) return true;
+    if (name === "NODE_USE_ENV_PROXY" && value !== "0") return true;
+    if (name === "NODE_TLS_REJECT_UNAUTHORIZED" && value === "0") return true;
+    if (/^(?:NODE_EXTRA_CA_CERTS|SSL_CERT_FILE|SSL_CERT_DIR)$/i.test(name)) return true;
+    if (
+      name === "NODE_OPTIONS" &&
+      /--(?:use-env-proxy|use-openssl-ca|use-bundled-ca|tls-min-v1\.[01]|tls-cipher-list)(?:\s|=|$)/i.test(value)
+    ) {
+      return true;
+    }
+    return false;
+  });
+}
+
+export function readLivePolicy(
+  environment: NodeJS.ProcessEnv,
+  options: LivePolicyOptions = {},
+): LivePolicy | null {
   // An operator must also install the default-deny egress policy outside the process.
-  if (environment.MONITORING_LIVE_EGRESS !== "restricted" ||
-      Object.entries(environment).some(([name, value]) =>
-        !!value && (/^(?:HTTP|HTTPS|ALL)_PROXY$/i.test(name) ||
-          (name === "NODE_USE_ENV_PROXY" && value !== "0") ||
-          (name === "NODE_TLS_REJECT_UNAUTHORIZED" && value === "0") ||
-          (name === "NODE_OPTIONS" && value.includes("--use-env-proxy"))))) return null;
+  if (environment.MONITORING_LIVE_EGRESS !== "restricted" || hasUnsafeEnvironment(environment)) return null;
+  const maxGrants = options.maxGrants ?? MAX_GRANTS;
+  if (!Number.isInteger(maxGrants) || maxGrants < 1 || maxGrants > MAX_GRANTS) return null;
+  const allowedHosts = options.allowedHosts
+    ? new Set(options.allowedHosts.map((host) => host.toLowerCase()))
+    : undefined;
+  const allowedUrls = options.allowedUrls ? new Set(options.allowedUrls) : undefined;
+  const allowedMethods = options.allowedMethods ? new Set(options.allowedMethods) : undefined;
+  let allowedTargets: Set<string> | undefined;
+  if (options.allowedTargets) {
+    allowedTargets = new Set<string>();
+    for (const target of options.allowedTargets) {
+      if (!endpointUrl(target.url) || (target.method !== "GET" && target.method !== "HEAD")) return null;
+      const pairKey = `${target.method} ${target.url}`;
+      if (allowedTargets.has(pairKey)) return null;
+      allowedTargets.add(pairKey);
+    }
+    if (allowedTargets.size === 0) return null;
+  }
+  if (allowedHosts?.size === 0 || allowedUrls?.size === 0 || allowedMethods?.size === 0) return null;
+
   const input = environment.MONITORING_LIVE_GRANTS_JSON ?? "";
   if (input.length > 80_000) return null;
   let value: unknown;
   try { value = JSON.parse(input); }
   catch { return null; }
-  const parsed = z.array(liveGrant).min(1).max(MAX_GRANTS).safeParse(value);
+  const parsed = z.array(liveGrant).min(1).max(maxGrants).safeParse(value);
   if (!parsed.success) return null;
 
   const grants = new Map<string, { userId: string; url: string; method: LiveTarget["method"]; endpoint: LiveEndpoint }>();
   for (const grant of parsed.data) {
     const url = endpointUrl(grant.url);
     if (!url || grants.has(grant.monitorId)) return null;
+    if (allowedHosts && !allowedHosts.has(url.hostname)) return null;
+    if (allowedUrls && !allowedUrls.has(grant.url)) return null;
+    if (allowedMethods && !allowedMethods.has(grant.method)) return null;
+    if (allowedTargets && !allowedTargets.has(`${grant.method} ${grant.url}`)) return null;
     const addresses: string[] = [];
     for (const raw of grant.addresses) {
       const address = publicAddress(raw);

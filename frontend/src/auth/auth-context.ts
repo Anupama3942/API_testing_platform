@@ -3,6 +3,9 @@ import type {
   AnalyticsOverviewData,
   AnalyticsOverviewQuery,
   Credentials,
+  IncidentDetailData,
+  IncidentListData,
+  IncidentListQuery,
   MonitorAnalyticsData,
   MonitorAnalyticsQuery,
   MonitorChecksQuery,
@@ -33,6 +36,8 @@ interface AuthContextValue {
   getAnalyticsOverview: (query: AnalyticsOverviewQuery, signal: AbortSignal) => Promise<AnalyticsOverviewData>;
   getMonitorAnalytics: (id: string, query: MonitorAnalyticsQuery, signal: AbortSignal) => Promise<MonitorAnalyticsData>;
   getMonitorChecks: (id: string, query: MonitorChecksQuery, signal: AbortSignal) => Promise<MonitorChecksResult>;
+  listIncidents: (query: IncidentListQuery, signal: AbortSignal) => Promise<IncidentListData>;
+  getIncident: (id: string, signal: AbortSignal) => Promise<IncidentDetailData>;
 }
 
 export const AuthContext = createContext<AuthContextValue | null>(null);

@@ -13,7 +13,7 @@
 | 07 | Automatic Monitoring Engine | Controlled worker, source-aware scheduling, and durable simulated results on verified disposable PostgreSQL. Ordinary deployments keep the worker off. See the [Day 07 guide](day-07-monitoring-engine.md). |
 | 08 | Uptime and Response Time Analytics | Implemented (combined with Day 09 history and chart). Authenticated overview, monitor analytics, paginated check history, strict provenance separation, `observedSuccessRate` semantics, and accessible SVG trend chart. Deployable `LIVE` monitoring remains disabled; owner manual QA pending. See the [Day 08 contract](day-08-monitoring-analytics.md) and [manual QA guide](DAY08_MANUAL_QA_GUIDE.md). |
 | 09 | Monitoring History and Charts | Delivered within Day 08 scope on `feature/monitoring-analytics` (pending owner review and merge). |
-| 10 | Incident Management | Planned. Live incidents require explicit `LIVE` evidence. |
+| 10 | Incident Management | Implemented read-only list/detail APIs and UI. Transitions are atomic with check persistence and strictly source-separated; deployable LIVE remains gated. See the [incident API contract](API_SPECIFICATION.md#incident-management). |
 | 11 | Email Notifications | Planned. Live notifications require explicit `LIVE` evidence. |
 | 12 | Testing and Security Hardening | Planned milestone. Earlier integration coverage already exists. |
 | 13 | Deployment and CI/CD | Planned milestone. Foundation provides initial CI configuration. |

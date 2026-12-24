@@ -42,9 +42,11 @@ erDiagram
 | `User` | `users` | Account identity with unique email and a stored password hash. |
 | `Monitor` | `monitors` | Owner, endpoint configuration, interval, timeout, expected status, activity, and stored status with provenance. |
 | `MonitorCheck` | `monitor_checks` | Check result, source, HTTP status, duration, and diagnostic fields. |
-| `Incident` | `incidents` | Title, description, status, and incident timestamps. The schema exists; incident lifecycle APIs are planned. |
+| `Incident` | `incidents` | Source-scoped OPEN/RESOLVED lifecycle, sanitized classification, transition check references, and timestamps. Check persistence evaluates transitions in the same transaction; authenticated APIs are read-only. |
 
 The migration indexes monitor ownership and activity, check history by monitor and time, and incidents by monitor and status. Monitor list queries use the authenticated owner and stable `createdAt DESC, id DESC` ordering. Monitor deletion cascades to checks and incidents. Deleting a user therefore also removes that user's monitors and dependent rows. Disabling a monitor preserves history.
+
+The Day 10 migration adds nullable or constant-defaulted fields and preserves existing incident rows, assigning legacy rows `source=UNKNOWN`. Foreign keys to check records use `ON DELETE SET NULL`; monitor deletion still cascades the full incident. A partial unique index permits at most one OPEN incident per `(monitorId, source)`. Because old rows receive `UNKNOWN`, a database with multiple pre-existing OPEN incidents for one monitor will fail index creation and roll back the migration without deleting those rows. Before applying the migration to any existing database, run a read-only duplicate-OPEN preflight and resolve any results under an explicitly approved data policy.
 
 ## Result provenance
 

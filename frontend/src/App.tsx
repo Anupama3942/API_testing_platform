@@ -8,6 +8,8 @@ import AppShell from "./components/AppShell";
 import Brand from "./components/Brand";
 import AnalyticsDashboardPage from "./features/analytics/AnalyticsDashboardPage";
 import MonitorAnalyticsPage from "./features/analytics/MonitorAnalyticsPage";
+import IncidentDetailPage from "./features/incidents/IncidentDetailPage";
+import IncidentsPage from "./features/incidents/IncidentsPage";
 import MonitorsPage from "./features/monitors/MonitorsPage";
 import AuthPage from "./pages/AuthPage";
 import DashboardPage from "./pages/DashboardPage";
@@ -55,6 +57,8 @@ export default function App() {
                 <Route path="/monitors" element={<MonitorsPage />} />
                 <Route path="/analytics" element={<AnalyticsDashboardPage />} />
                 <Route path="/monitors/:id/analytics" element={<MonitorAnalyticsPage />} />
+                <Route path="/incidents" element={<IncidentsPage />} />
+                <Route path="/incidents/:id" element={<IncidentDetailPage />} />
               </Route>
             </Route>
             <Route path="*" element={<NotFoundPage />} />

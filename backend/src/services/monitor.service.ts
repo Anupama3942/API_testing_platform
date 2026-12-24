@@ -10,6 +10,7 @@ import type {
   ListMonitorsInput,
   UpdateMonitorInput,
 } from "../validators/monitor.validator";
+import { resolveIncidentsOnConfigReset } from "./incident.service";
 
 export function createMonitor(userId: string, input: CreateMonitorInput, signal?: AbortSignal) {
   const { name, url, method, interval, timeout, expectedStatus, isActive } = input;
@@ -113,6 +114,7 @@ export async function updateMonitor(userId: string, id: string, input: UpdateMon
       (method !== undefined && method !== current.method) ||
       (timeout !== undefined && timeout !== current.timeout) ||
       (expectedStatus !== undefined && expectedStatus !== current.expectedStatus);
+    const resetAt = changedCheck ? new Date() : undefined;
     willWrite();
     const monitor = await tx.monitor.update({
       where,
@@ -120,8 +122,12 @@ export async function updateMonitor(userId: string, id: string, input: UpdateMon
         name, url, method, interval, timeout, expectedStatus, isActive,
         status: changedCheck ? MonitorStatus.PENDING : undefined,
         statusSource: changedCheck ? CheckSource.UNKNOWN : undefined,
+        configResetAt: resetAt,
       },
     });
+    if (resetAt) {
+      await resolveIncidentsOnConfigReset(tx, key, resetAt);
+    }
     return {
       monitor,
       invalidate: changedCheck || (interval !== undefined && interval !== current.interval) ||

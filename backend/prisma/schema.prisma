@@ -39,6 +39,12 @@ enum IncidentStatus {
   RESOLVED
 }
 
+enum IncidentResolutionReason {
+  RECOVERED_BY_CHECK
+  CONFIG_RESET
+  LEGACY_UNKNOWN
+}
+
 // ========================================
 // USER MODEL
 // ========================================
@@ -73,9 +79,10 @@ model Monitor {
   timeout        Int @default(5000)
   expectedStatus Int @default(200)
 
-  status       MonitorStatus @default(PENDING)
-  statusSource CheckSource   @default(UNKNOWN)
-  isActive     Boolean       @default(true)
+  status        MonitorStatus @default(PENDING)
+  statusSource  CheckSource   @default(UNKNOWN)
+  configResetAt DateTime?
+  isActive      Boolean       @default(true)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -106,6 +113,10 @@ model MonitorCheck {
 
   monitor Monitor @relation(fields: [monitorId], references: [id], onDelete: Cascade)
 
+  openedIncidents   Incident[] @relation("IncidentOpenedByCheck")
+  lastIncidents     Incident[] @relation("IncidentLastCheck")
+  resolvedIncidents Incident[] @relation("IncidentResolvedByCheck")
+
   checkedAt DateTime @default(now())
 
   @@index([monitorId, checkedAt])
@@ -120,17 +131,33 @@ model Incident {
   id        String @id @default(uuid()) @db.Uuid
   monitorId String @db.Uuid
 
+  source    CheckSource    @default(UNKNOWN)
+  status    IncidentStatus @default(OPEN)
+  errorCode String?
+
   title       String
   description String?
 
-  status IncidentStatus @default(OPEN)
+  failureCount Int @default(1)
 
-  startedAt  DateTime  @default(now())
-  resolvedAt DateTime?
-  createdAt  DateTime  @default(now())
+  startedAt    DateTime  @default(now())
+  lastFailedAt DateTime?
+  resolvedAt   DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @default(now()) @updatedAt
 
-  monitor Monitor @relation(fields: [monitorId], references: [id], onDelete: Cascade)
+  openedByCheckId   String? @db.Uuid
+  lastCheckId       String? @db.Uuid
+  resolvedByCheckId String? @db.Uuid
+
+  resolutionReason IncidentResolutionReason?
+
+  monitor         Monitor       @relation(fields: [monitorId], references: [id], onDelete: Cascade)
+  openedByCheck   MonitorCheck? @relation("IncidentOpenedByCheck", fields: [openedByCheckId], references: [id], onDelete: SetNull)
+  lastCheck       MonitorCheck? @relation("IncidentLastCheck", fields: [lastCheckId], references: [id], onDelete: SetNull)
+  resolvedByCheck MonitorCheck? @relation("IncidentResolvedByCheck", fields: [resolvedByCheckId], references: [id], onDelete: SetNull)
 
   @@index([monitorId, status])
+  @@index([monitorId, source, startedAt(sort: Desc), id(sort: Desc)])
   @@map("incidents")
 }

@@ -94,7 +94,7 @@ stateDiagram-v2
     SimDown --> Pending: Check configuration reset
 ```
 
-Activity and stored status remain separate. Disabling a monitor preserves status, source, and history. Policy denials, shutdown, and stale results preserve the last projection. The ordinary seed creates configuration only and leaves a previous seed record intact. Checks create no incidents or notifications. Future live consumers must require explicit `LIVE` provenance. [Database design](DATABASE_DESIGN.md#result-provenance)
+At the Day 07 milestone, checks did not create incidents or notifications. Day 10 adds incident transitions within the same check persistence transaction, strictly separated by source; email notifications remain out of scope. Activity and stored status remain separate. Disabling a monitor preserves status, source, and history. Policy denials, shutdown, and stale results preserve the last projection. The ordinary seed creates configuration only and leaves a previous seed record intact. Future live consumers must require explicit `LIVE` provenance. [Database design](DATABASE_DESIGN.md#result-provenance) · [Incident API contract](API_SPECIFICATION.md#incident-management)
 
 ## Requirements before live activation
 

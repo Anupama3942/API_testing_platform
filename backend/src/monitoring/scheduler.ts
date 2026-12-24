@@ -29,6 +29,8 @@ interface Options<T> {
   policy: DestinationPolicy<T>;
   transport: CheckTransport<T>;
   maximumTimeout?: number;
+  minimumIntervalSeconds?: number;
+  minimumBackoffMs?: number;
   clock: Clock;
   changes: MonitorChanges;
   report: Report;
@@ -103,8 +105,9 @@ export class MonitoringScheduler<T> {
       const monotonic = clock.monotonicTime();
       for (const candidate of ordered) {
         if (this.jobs.size >= GLOBAL_LIMIT) break;
+        const intervalSeconds = Math.max(candidate.interval, this.options.minimumIntervalSeconds ?? 0);
         const nextDue = candidate.latestCheck
-          ? candidate.latestCheck.getTime() + candidate.interval * 1000
+          ? candidate.latestCheck.getTime() + intervalSeconds * 1000
           : now;
         const backoff = this.failures.get(candidate.id);
         if (backoff && backoff.settings !== settings(candidate)) this.failures.delete(candidate.id);
@@ -132,8 +135,9 @@ export class MonitoringScheduler<T> {
   private backoff(candidate: Candidate): void {
     if (!this.running) return;
     const ticks = Math.min(MAX_BACKOFF_TICKS, (this.failures.get(candidate.id)?.ticks ?? 0) + 1);
+    const delayMs = Math.max(ticks * TICK_MS, this.options.minimumBackoffMs ?? 0);
     this.failures.set(candidate.id, {
-      ticks, settings: settings(candidate), until: this.options.clock.monotonicTime() + ticks * TICK_MS,
+      ticks, settings: settings(candidate), until: this.options.clock.monotonicTime() + delayMs,
     });
   }
 

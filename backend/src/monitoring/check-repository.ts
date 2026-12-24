@@ -6,6 +6,7 @@ import { createDispatchAuthorization } from "./dispatch-authorization";
 import type { DispatchAuthorization } from "./dispatch-authorization";
 import { boundedTransaction, confirmMonitorTermination, monitorTransaction } from "./monitor-transaction";
 import type { TransactionDatabase } from "./monitor-transaction";
+import { evaluateIncidentForCheck } from "../services/incident.service";
 
 export type Persistence = "saved" | "stale";
 
@@ -66,8 +67,18 @@ export function createCheckRepository(
         });
         signal.throwIfAborted();
         if (updated.count !== 1) return "stale";
-        await tx.monitorCheck.create({
+        const createdCheck = await tx.monitorCheck.create({
           data: { id: attemptId, monitorId: candidate.id, ...outcome, source },
+          select: { id: true, status: true, source: true, errorMessage: true, checkedAt: true },
+        });
+        const monitorMeta = await tx.monitor.findUnique({
+          where: { id: candidate.id },
+          select: { configResetAt: true },
+        });
+        await evaluateIncidentForCheck(tx, {
+          monitorId: candidate.id,
+          configResetAt: monitorMeta?.configResetAt ?? null,
+          currentCheck: createdCheck,
         });
         signal.throwIfAborted();
         return "saved";
