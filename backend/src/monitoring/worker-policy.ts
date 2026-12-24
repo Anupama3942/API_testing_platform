@@ -23,6 +23,7 @@ export function createRevocablePolicy<T extends DispatchTarget>(
   inner: DestinationPolicy<T>,
   changes: MonitorChanges,
 ): RevocableDestinationPolicy<T> {
+  const known = new Set<string>(inner.monitorIds);
   const revoked = new Set<string>();
   let allRevoked = false;
 
@@ -30,14 +31,16 @@ export function createRevocablePolicy<T extends DispatchTarget>(
 
   return {
     get monitorIds() {
+      for (const id of inner.monitorIds) known.add(id);
       return inner.monitorIds.filter((id) => !isRevoked(id));
     },
     get activeGrantCount() {
       if (allRevoked) return 0;
+      for (const id of inner.monitorIds) known.add(id);
       return inner.monitorIds.filter((id) => !revoked.has(id)).length;
     },
     get revokedGrantCount() {
-      if (allRevoked) return inner.monitorIds.length;
+      if (allRevoked) return known.size;
       return revoked.size;
     },
     isRevoked,
@@ -46,14 +49,17 @@ export function createRevocablePolicy<T extends DispatchTarget>(
       return inner.approve(candidate);
     },
     revokeMonitor(monitorId) {
-      if (!inner.monitorIds.includes(monitorId) || revoked.has(monitorId)) return false;
+      if (revoked.has(monitorId)) return false;
+      if (!known.has(monitorId) && !inner.monitorIds.includes(monitorId)) return false;
+      known.add(monitorId);
       revoked.add(monitorId);
       changes.invalidate(monitorId);
       return true;
     },
     revokeAll() {
       if (allRevoked) return 0;
-      const remaining = inner.monitorIds.filter((id) => !revoked.has(id));
+      for (const id of inner.monitorIds) known.add(id);
+      const remaining = [...known].filter((id) => !revoked.has(id));
       allRevoked = true;
       for (const id of remaining) {
         revoked.add(id);

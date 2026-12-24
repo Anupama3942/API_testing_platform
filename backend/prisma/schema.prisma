@@ -63,6 +63,7 @@ model User {
   monitors               Monitor[]
   notifications          Notification[]
   notificationPreference NotificationPreference?
+  monitoringGrants       MonitoringGrant[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -95,6 +96,7 @@ model Monitor {
 
   checks    MonitorCheck[]
   incidents Incident[]
+  grants    MonitoringGrant[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -212,4 +214,34 @@ model NotificationPreference {
   updatedAt DateTime @updatedAt
 
   @@map("notification_preferences")
+}
+
+// ========================================
+// MONITORING GRANT MODEL
+// ========================================
+
+model MonitoringGrant {
+  id        String @id @default(uuid()) @db.Uuid
+  monitorId String @db.Uuid
+  userId    String @db.Uuid
+
+  approvedUrl       String
+  approvedMethod    HttpMethod
+  approvedAddresses String[]
+
+  approvedBy       String
+  approvedAt       DateTime  @default(now())
+  expiresAt        DateTime?
+  revokedAt        DateTime?
+  revocationReason String?
+
+  monitor Monitor @relation(fields: [monitorId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, revokedAt])
+  @@index([monitorId, revokedAt])
+  @@map("monitoring_grants")
 }

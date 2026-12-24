@@ -31,7 +31,7 @@ export function publicAddress(value: string): string | null {
   return new SocketAddress({ address: value, family: "ipv6" }).address;
 }
 
-function endpointUrl(value: string): URL | null {
+export function endpointUrl(value: string): URL | null {
   if (/[^\x21-\x7e]|[\\@#?%]/.test(value)) return null;
   try {
     const url = new URL(value);
