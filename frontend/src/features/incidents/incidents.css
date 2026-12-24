@@ -1,0 +1,116 @@
+.incidents-workspace {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.incidents-workspace .page-heading,
+.incidents-workspace .table-panel {
+  margin-top: 0;
+  margin-bottom: 0;
+}
+
+.incident-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.incident-summary-card {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-4);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.incident-summary-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--secondary-text);
+}
+
+.incident-summary-value {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.incident-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-4);
+}
+
+.incident-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 2px var(--space-2);
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.incident-pill-open {
+  background: var(--error-surface, #fef2f2);
+  color: var(--error, #b91c1c);
+  border: 1px solid var(--error, #b91c1c);
+}
+
+.incident-pill-resolved {
+  background: var(--hover-surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+
+.incident-pill-simulated {
+  background: var(--warning-surface);
+  color: var(--warning);
+  border: 1px solid var(--warning);
+}
+
+.incident-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.incident-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--space-3);
+  margin: 0;
+  padding: var(--space-4);
+}
+
+.incident-detail-item {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.incident-detail-item dt {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--secondary-text);
+}
+
+.incident-detail-item dd {
+  margin: 0;
+  font-size: 14px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.incident-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+}
+
+@media (max-width: 640px) {
+  .incident-summary-grid {
+    grid-template-columns: 1fr;
+  }
+}

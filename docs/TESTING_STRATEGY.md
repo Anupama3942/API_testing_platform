@@ -7,6 +7,7 @@ Implementation status is maintained in the [roadmap](DEVELOPMENT_ROADMAP.md). A 
 - **Backend:** `npm test` runs HTTP integration, worker unit, and worker database integration suites using `tsx` and Node's test runner. It covers authentication, ownership, CRUD, scheduling, fixture authorization, cancellation, transaction rollback, and result reconciliation. Use disposable loopback PostgreSQL for integration suites.
 - **Frontend:** `npm run build` and `npm run lint` check the frontend. `npm test` runs Playwright on desktop and 320 px viewports with isolated API responses. Coverage includes Day 05 authentication and overview behavior, monitor CRUD and filters, cancellation, ambiguous mutations, keyboard dialogs, and reflow at six widths.
 - **Database:** `npx prisma generate` produces the client, `npx prisma validate` checks the schema, and `npx prisma migrate deploy` applies committed migrations to the explicitly configured database.
+- **Incidents:** backend integration tests cover two-DOWN open and two-UP resolution, duplicate/stale outcomes, configuration reset, provenance isolation, owner-scoped `404`, redaction, pagination, and the database uniqueness constraint. Playwright covers filters, empty/error states, pagination, details, and unavailable routes at desktop and mobile widths.
 
 ## Local integration run
 

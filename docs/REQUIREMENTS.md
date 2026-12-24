@@ -12,7 +12,7 @@ Implementation status describes repository behavior. The [testing strategy](TEST
 | F04 | List only owned monitors, with stable pagination, name search, status filtering, and an explicit activity filter. | Implemented |
 | F05 | Provide browser-based authentication, a protected dashboard with current account and monitor summaries, and monitor management. | Authentication and overview implemented. Monitor editing UI is planned for Day 06. |
 | F06 | Schedule bounded checks for active monitors, record results, and calculate uptime and response time. | Planned |
-| F07 | Show check history and charts, manage incidents, and send email notifications. | Planned |
+| F07 | Show check history and charts, and provide source-separated incident visibility. | Implemented; email notifications remain planned. |
 
 ## Non-functional requirements
 

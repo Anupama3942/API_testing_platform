@@ -1,11 +1,11 @@
 import {
-  isMonitorId, monitorValidationFields, readAnalyticsOverview, readDatabaseHealth, readLogin,
-  readMonitorAnalytics, readMonitorChecks, readMonitorDetail, readMonitorList, readMonitorSummary,
-  readPlatformHealth, readProfile,
+  isMonitorId, monitorValidationFields, readAnalyticsOverview, readDatabaseHealth,
+  readIncidentDetail, readIncidentList, readLogin, readMonitorAnalytics, readMonitorChecks,
+  readMonitorDetail, readMonitorList, readMonitorSummary, readPlatformHealth, readProfile,
 } from "./contracts";
 import type {
-  AnalyticsOverviewQuery, Credentials, MonitorAnalyticsQuery, MonitorChecksQuery,
-  MonitorFields, MonitorQuery, Registration,
+  AnalyticsOverviewQuery, Credentials, IncidentListQuery, MonitorAnalyticsQuery,
+  MonitorChecksQuery, MonitorFields, MonitorQuery, Registration,
 } from "./contracts";
 
 function resolveOrigin(value: string | undefined): string | null {
@@ -58,6 +58,26 @@ interface RequestOptions {
 
 const monitorPath = "/api/monitors";
 const analyticsOverviewBasePath = "/api/analytics/overview";
+const incidentsBasePath = "/api/incidents";
+
+function incidentItemPath(id: string) {
+  if (!isMonitorId(id)) throw new ApiError("configuration");
+  return `${incidentsBasePath}/${id}`;
+}
+
+function incidentsListPath(query: IncidentListQuery) {
+  const params = new URLSearchParams({
+    source: query.source,
+    page: String(query.page),
+    limit: String(query.limit),
+  });
+  if (query.status) params.set("status", query.status);
+  if (query.monitorId) {
+    if (!isMonitorId(query.monitorId)) throw new ApiError("configuration");
+    params.set("monitorId", query.monitorId);
+  }
+  return `${incidentsBasePath}?${params}`;
+}
 
 function itemPath(id: string) {
   if (!isMonitorId(id)) throw new ApiError("configuration");
@@ -110,7 +130,9 @@ async function request<T>(
   const itemMatch = /^\/api\/monitors\/([^/]+)(?:\/(checks|analytics))?$/.exec(url.pathname);
   const monitorEndpoint = url.pathname === monitorPath || !!(itemMatch && isMonitorId(itemMatch[1]));
   const analyticsOverviewEndpoint = url.pathname === analyticsOverviewBasePath;
-  const protectedEndpoint = monitorEndpoint || analyticsOverviewEndpoint;
+  const incidentMatch = /^\/api\/incidents\/([^/]+)$/.exec(url.pathname);
+  const incidentEndpoint = url.pathname === incidentsBasePath || !!(incidentMatch && isMonitorId(incidentMatch[1]));
+  const protectedEndpoint = monitorEndpoint || analyticsOverviewEndpoint || incidentEndpoint;
   if (options.token !== undefined) {
     if (url.origin !== apiOrigin ||
         (url.pathname !== "/api/auth/me" && !protectedEndpoint)) {
@@ -193,6 +215,10 @@ export const api = {
     request({ path: monitorAnalyticsPath(id, query), token, signal }, readMonitorAnalytics, [200]),
   monitorChecks: (token: string, id: string, query: MonitorChecksQuery, signal: AbortSignal) =>
     request({ path: monitorChecksPath(id, query), token, signal }, readMonitorChecks, [200]),
+  listIncidents: (token: string, query: IncidentListQuery, signal: AbortSignal) =>
+    request({ path: incidentsListPath(query), token, signal }, readIncidentList, [200]),
+  getIncident: (token: string, id: string, signal: AbortSignal) =>
+    request({ path: incidentItemPath(id), token, signal }, readIncidentDetail, [200]),
   platformHealth: (signal: AbortSignal) =>
     request({ path: "/api/health", signal }, readPlatformHealth, [200]),
   databaseHealth: (signal: AbortSignal) =>

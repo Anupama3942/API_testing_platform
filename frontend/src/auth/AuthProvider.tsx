@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { api, ApiError } from "../api/client";
 import type {
-  AnalyticsOverviewQuery, Credentials, MonitorAnalyticsQuery, MonitorChecksQuery,
-  MonitorFields, MonitorQuery,
+  AnalyticsOverviewQuery, Credentials, IncidentListQuery, MonitorAnalyticsQuery,
+  MonitorChecksQuery, MonitorFields, MonitorQuery,
 } from "../api/contracts";
 import { AuthContext } from "./auth-context";
 import type { AuthState } from "./auth-context";
@@ -140,11 +140,15 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
     protectedRequest(signal, (token, pending) => api.monitorAnalytics(token, id, query, pending)), [protectedRequest]);
   const getMonitorChecks = useCallback((id: string, query: MonitorChecksQuery, signal: AbortSignal) =>
     protectedRequest(signal, (token, pending) => api.monitorChecks(token, id, query, pending)), [protectedRequest]);
+  const listIncidents = useCallback((query: IncidentListQuery, signal: AbortSignal) =>
+    protectedRequest(signal, (token, pending) => api.listIncidents(token, query, pending)), [protectedRequest]);
+  const getIncident = useCallback((id: string, signal: AbortSignal) =>
+    protectedRequest(signal, (token, pending) => api.getIncident(token, id, pending)), [protectedRequest]);
 
   return (
     <AuthContext.Provider value={{
       state, signIn, signOut, loadMonitors, listMonitors, getMonitor, createMonitor, updateMonitor, deleteMonitor,
-      getAnalyticsOverview, getMonitorAnalytics, getMonitorChecks,
+      getAnalyticsOverview, getMonitorAnalytics, getMonitorChecks, listIncidents, getIncident,
     }}>
       {children}
     </AuthContext.Provider>

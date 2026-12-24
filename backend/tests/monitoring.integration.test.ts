@@ -735,7 +735,7 @@ async function isolatedMonitorFixture(t: TestContext) {
   try {
     await provisioner.query(`CREATE SCHEMA "${schema}"`);
     await provisioner.query(`SET search_path TO "${schema}"`);
-    for (const migration of ["20261221171422_init", "20261223090000_add_check_source"]) {
+    for (const migration of ["20261221171422_init", "20261223090000_add_check_source", "20261224153000_add_incident_management"]) {
       await provisioner.query(await readFile(join("prisma", "migrations", migration, "migration.sql"), "utf8"));
     }
   } finally {
@@ -1067,7 +1067,7 @@ test("an off-mode update retries after a confirmed PostgreSQL serialization roll
   try {
     await provisioner.query(`CREATE SCHEMA "${schema}"`);
     await provisioner.query(`SET search_path TO "${schema}"`);
-    for (const migration of ["20261221171422_init", "20261223090000_add_check_source"]) {
+    for (const migration of ["20261221171422_init", "20261223090000_add_check_source", "20261224153000_add_incident_management"]) {
       await provisioner.query(await readFile(join("prisma", "migrations", migration, "migration.sql"), "utf8"));
     }
   } finally {

@@ -6,12 +6,12 @@
 flowchart LR
     User["Project user"] --> UI["React / Vite workspace"]
     User --> Client["Local API client"]
-    UI -->|Auth, profile, monitor CRUD, analytics, history, and health| API["Express REST API"]
-    Client -->|Health, auth, monitor CRUD, analytics, history| API
+    UI -->|Auth, profile, monitor CRUD, analytics, history, incidents, and health| API["Express REST API"]
+    Client -->|Health, auth, monitor CRUD, analytics, history, incidents| API
     API -->|Prisma| DB[("PostgreSQL")]
 ```
 
-The UI uses one typed client for authentication, Monitor Management, analytics/check history, and both health checks. The auth provider verifies the account profile and supplies session-bound operations to the dashboard, Monitors page, and dedicated `/analytics` and `/monitors/:id/analytics` routes without exposing tokens to page components. The workspace shell provides shared navigation. The monitor page owns query and draft state, analytics pages manage URL-backed filter state with single-request overview loading and abort cancellation, and the overview requests fresh summary data on entry. The backend listens on loopback and allows the configured local frontend origin. See the [Day 06 guide](day-06-monitor-management-ui.md), [Day 08 contract](day-08-monitoring-analytics.md), and [stack ADR](adr/0001-technology-stack.md).
+The UI uses one typed client for authentication, Monitor Management, analytics/check history, incidents, and both health checks. The auth provider verifies the account profile and supplies session-bound operations to the dashboard, monitor, analytics, and incident pages without exposing tokens to page components. The incident pages provide source/status filters, bounded pagination, safe provenance labels, and read-only details. See the [incident API contract](API_SPECIFICATION.md#incident-management), [Day 06 guide](day-06-monitor-management-ui.md), [Day 08 contract](day-08-monitoring-analytics.md), and [stack ADR](adr/0001-technology-stack.md).
 
 ## Implemented backend layers
 
@@ -60,4 +60,4 @@ flowchart TD
     Request --> Store["Persist check and update current monitor atomically"]
 ```
 
-Ordinary startup leaves monitoring off and rejects explicit live mode before binding HTTP. A simulated deployment verifies the database boundary and provenance schema before binding. Its API and worker share a protected socket pool and recheck proof within each database transaction. Controlled worker fixtures read their own source and atomically write the result and the monitor projection using the existing transaction fences. Incident transitions and email delivery belong to later work. See the [Day 07 design and lifecycle](day-07-monitoring-engine.md), [controlled live request flow](day-07b-live-monitoring.md), and [outbound security gate](SECURITY_DESIGN.md#outbound-monitoring).
+Ordinary startup leaves monitoring off and rejects explicit live mode before binding HTTP. A simulated deployment verifies the database boundary and provenance schema before binding. Check persistence atomically writes the result, monitor projection, and any source-matched incident transition using the existing transaction fences. Two qualifying DOWN checks open an incident; two qualifying UP checks resolve it. SIMULATED and UNKNOWN checks cannot change LIVE incidents. Email delivery remains later work. See the [Day 07 design and lifecycle](day-07-monitoring-engine.md), [incident API contract](API_SPECIFICATION.md#incident-management), [controlled live request flow](day-07b-live-monitoring.md), and [outbound security gate](SECURITY_DESIGN.md#outbound-monitoring).

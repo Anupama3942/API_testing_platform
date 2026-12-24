@@ -700,3 +700,182 @@ export function readAnalyticsOverview(value: unknown): AnalyticsOverviewData {
     pagination,
   };
 }
+
+export type IncidentStatus = "OPEN" | "RESOLVED";
+export type IncidentResolutionReason = "RECOVERED_BY_CHECK" | "CONFIG_RESET" | "LEGACY_UNKNOWN";
+
+export interface IncidentProvenance {
+  source: CheckSource;
+  provenanceClass: CheckProvenanceClass;
+  eligibleForLiveIncidents: boolean;
+  attestationStatus: "UNATTESTED";
+  disclaimer: string;
+}
+
+export interface IncidentCounts {
+  open: number;
+  resolved: number;
+  total: number;
+}
+
+export interface IncidentItem {
+  id: string;
+  monitorId: string;
+  monitor: AnalyticsMonitorProjection;
+  source: CheckSource;
+  status: IncidentStatus;
+  errorCode: SafeCheckErrorCode | null;
+  title: string;
+  description: string | null;
+  failureCount: number;
+  startedAt: string;
+  lastFailedAt: string | null;
+  resolvedAt: string | null;
+  durationSeconds: number | null;
+  resolutionReason: IncidentResolutionReason | null;
+  openedByCheckId: string | null;
+  lastCheckId: string | null;
+  resolvedByCheckId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface IncidentListData {
+  provenance: IncidentProvenance;
+  counts: IncidentCounts;
+  provenanceCounts: ProvenanceCounts;
+  incidents: IncidentItem[];
+  pagination: PaginationMeta;
+}
+
+export interface IncidentDetailData {
+  provenance: IncidentProvenance;
+  incident: IncidentItem;
+}
+
+export interface IncidentListQuery {
+  source: CheckSource;
+  status?: IncidentStatus;
+  monitorId?: string;
+  page: number;
+  limit: number;
+}
+
+const resolutionReasons = new Set(["RECOVERED_BY_CHECK", "CONFIG_RESET", "LEGACY_UNKNOWN"]);
+
+function readIncidentProvenance(value: unknown): IncidentProvenance {
+  const data = record(value);
+  const source = strictCheckSource(data.source);
+  const expectedClass: CheckProvenanceClass =
+    source === "LIVE"
+      ? "LIVE_RECORDED"
+      : source === "SIMULATED"
+        ? "SIMULATED_FIXTURE"
+        : "UNKNOWN_LEGACY";
+  if (
+    data.provenanceClass !== expectedClass ||
+    typeof data.eligibleForLiveIncidents !== "boolean" ||
+    data.eligibleForLiveIncidents !== (source === "LIVE") ||
+    data.attestationStatus !== "UNATTESTED"
+  ) {
+    return invalid();
+  }
+  return {
+    source,
+    provenanceClass: expectedClass,
+    eligibleForLiveIncidents: data.eligibleForLiveIncidents,
+    attestationStatus: "UNATTESTED",
+    disclaimer: text(data.disclaimer),
+  };
+}
+
+function nullableId(value: unknown): string | null {
+  if (value === null) return null;
+  const parsed = text(value);
+  return isMonitorId(parsed) ? parsed : invalid();
+}
+
+function readIncidentItem(value: unknown): IncidentItem {
+  const data = record(value);
+  const id = text(data.id);
+  const monitorId = text(data.monitorId);
+  const monitor = readMonitorProjection(data.monitor);
+  const source = strictCheckSource(data.source);
+  const status = data.status === "OPEN" || data.status === "RESOLVED" ? data.status : invalid();
+  if (!isMonitorId(id) || !isMonitorId(monitorId) || monitorId !== monitor.id) return invalid();
+  const startedAt = date(data.startedAt);
+  const resolvedAt = data.resolvedAt === null ? null : date(data.resolvedAt);
+  const lastFailedAt = data.lastFailedAt === null ? null : date(data.lastFailedAt);
+  if ((status === "OPEN" && resolvedAt !== null) || (status === "RESOLVED" && resolvedAt === null)) {
+    return invalid();
+  }
+  const durationSeconds = nullableInteger(data.durationSeconds, 0, Number.MAX_SAFE_INTEGER);
+  if ((status === "OPEN" && durationSeconds !== null) || (status === "RESOLVED" && durationSeconds === null)) {
+    return invalid();
+  }
+  let resolutionReason: IncidentResolutionReason | null = null;
+  if (data.resolutionReason !== null) {
+    if (typeof data.resolutionReason !== "string" || !resolutionReasons.has(data.resolutionReason)) {
+      return invalid();
+    }
+    resolutionReason = data.resolutionReason as IncidentResolutionReason;
+  }
+  const description = data.description === null ? null : text(data.description);
+  return {
+    id,
+    monitorId,
+    monitor,
+    source,
+    status,
+    errorCode: readCheckErrorCode(data.errorCode),
+    title: text(data.title),
+    description,
+    failureCount: integer(data.failureCount, 1),
+    startedAt,
+    lastFailedAt,
+    resolvedAt,
+    durationSeconds,
+    resolutionReason,
+    openedByCheckId: nullableId(data.openedByCheckId),
+    lastCheckId: nullableId(data.lastCheckId),
+    resolvedByCheckId: nullableId(data.resolvedByCheckId),
+    createdAt: date(data.createdAt),
+    updatedAt: date(data.updatedAt),
+  };
+}
+
+export function readIncidentList(value: unknown): IncidentListData {
+  const data = record(success(value).data);
+  const provenance = readIncidentProvenance(data.provenance);
+  const countsRecord = record(data.counts);
+  const open = integer(countsRecord.open, 0);
+  const resolved = integer(countsRecord.resolved, 0);
+  const total = integer(countsRecord.total, 0);
+  if (open + resolved !== total) return invalid();
+  const provenanceCounts = readProvenanceCounts(data.provenanceCounts);
+  const pagination = readPagination(data.pagination, 500, 100, 10_000);
+  const expectedLength = pagination.page > pagination.totalPages
+    ? 0
+    : Math.min(pagination.limit, pagination.total - (pagination.page - 1) * pagination.limit);
+  if (!Array.isArray(data.incidents) || data.incidents.length !== expectedLength) return invalid();
+  const incidents = data.incidents.map((item) => {
+    const parsed = readIncidentItem(item);
+    if (parsed.source !== provenance.source) return invalid();
+    return parsed;
+  });
+  return {
+    provenance,
+    counts: { open, resolved, total },
+    provenanceCounts,
+    incidents,
+    pagination,
+  };
+}
+
+export function readIncidentDetail(value: unknown): IncidentDetailData {
+  const data = record(success(value).data);
+  const provenance = readIncidentProvenance(data.provenance);
+  const incident = readIncidentItem(data.incident);
+  if (incident.source !== provenance.source) return invalid();
+  return { provenance, incident };
+}

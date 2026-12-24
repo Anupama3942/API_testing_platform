@@ -4,9 +4,9 @@ A personal university MVP for managing and, in later milestones, monitoring API 
 
 ## Current status
 
-Days 01–06 provide authentication, a protected overview, and Monitor Management. Day 07 adds bounded scheduling and durable source labels for controlled fixture results. Ordinary deployments keep monitoring off. See the [Day 06 guide](docs/day-06-monitor-management-ui.md), [Day 07 guide](docs/day-07-monitoring-engine.md), [roadmap](docs/DEVELOPMENT_ROADMAP.md), and [testing strategy](docs/TESTING_STRATEGY.md).
+Days 01–08 provide authentication, Monitor Management, controlled monitoring, and provenance-separated analytics. Day 10 adds read-only incident lists and details, derived atomically from consecutive checks. Ordinary deployments keep monitoring off, and deployable LIVE monitoring remains unavailable. See the [incident API contract](docs/API_SPECIFICATION.md#incident-management), [architecture](docs/ARCHITECTURE.md), [roadmap](docs/DEVELOPMENT_ROADMAP.md), and [testing strategy](docs/TESTING_STRATEGY.md).
 
-Real outbound checks require separate approval. Uptime analytics, history screens, incidents, and notifications are planned. This is a local MVP.
+Real outbound checks remain gated. Incident notifications are planned; this is a local MVP and incident records are observations, not outage or SLA attestations.
 
 ## Stack and architecture
 
