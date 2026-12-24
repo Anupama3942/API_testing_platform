@@ -5,8 +5,10 @@
   "main": "index.js",
   "scripts": {
     "pretest": "npm run build",
-    "test": "tsx --test tests/analytics.unit.test.ts tests/analytics.integration.test.ts tests/monitor.integration.test.ts tests/monitoring.unit.test.ts tests/monitoring.integration.test.ts tests/live-monitoring.test.ts tests/live-mvp-runner.test.ts tests/incident.unit.test.ts tests/incident.integration.test.ts tests/notification.unit.test.ts tests/notification.integration.test.ts tests/notification-preference.unit.test.ts tests/notification-preference.integration.test.ts tests/worker-runtime.unit.test.ts tests/worker-runtime.integration.test.ts tests/worker-phase2.unit.test.ts tests/worker-phase2.integration.test.ts",
+    "test": "tsx --test --test-concurrency=1 tests/analytics.unit.test.ts tests/analytics.integration.test.ts tests/monitor.integration.test.ts tests/monitoring.unit.test.ts tests/monitoring.integration.test.ts tests/live-monitoring.test.ts tests/live-mvp-runner.test.ts tests/incident.unit.test.ts tests/incident.integration.test.ts tests/notification.unit.test.ts tests/notification.integration.test.ts tests/notification-preference.unit.test.ts tests/notification-preference.integration.test.ts tests/worker-runtime.unit.test.ts tests/worker-runtime.integration.test.ts tests/worker-phase2.unit.test.ts tests/worker-phase2.integration.test.ts tests/grant-cli.test.ts",
     "dev": "tsx watch src/server.ts",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
     "build": "tsc",
     "start": "node dist/server.js",
     "seed": "tsx prisma/seed.ts"
@@ -26,11 +28,14 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
     "@types/jsonwebtoken": "^9.0.10",
     "@types/node": "^26.6.12",
     "@types/pg": "8.23.1",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.1",
     "prisma": "6.19.3",
     "tsx": "^4.23.16",
     "typescript": "^7.1.2"

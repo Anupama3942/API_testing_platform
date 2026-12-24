@@ -1,0 +1,14 @@
+# Exclude secrets, local state, build artifacts, tests, and VCS metadata
+.env
+.env.*
+*.pem
+*.key
+node_modules
+dist
+coverage
+tests
+*.log
+.git
+.gitignore
+README.md
+Dockerfile*

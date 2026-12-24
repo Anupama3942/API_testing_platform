@@ -1,0 +1,47 @@
+# syntax=docker/dockerfile:1
+
+FROM node:22-bookworm-slim AS base
+
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends openssl ca-certificates \
+  && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+
+FROM base AS builder
+
+COPY package.json package-lock.json ./
+RUN npm ci
+
+# Generate Prisma Client against OpenSSL 3.0 and compile TypeScript sources.
+COPY prisma ./prisma
+RUN npx prisma generate
+
+COPY tsconfig.json ./
+COPY src ./src
+RUN npm run build
+
+RUN npm prune --omit=dev
+
+
+FROM base AS runtime
+
+# Isolated worker image: never auto-starts the Express API.
+# ADR 0004 hard gate remains enforced in dist/monitoring/worker-entrypoint.js.
+ENV NODE_ENV=production \
+    WORKER_HEALTH_PORT=5090
+
+COPY --from=builder --chown=node:node /app/package.json ./package.json
+COPY --from=builder --chown=node:node /app/node_modules ./node_modules
+COPY --from=builder --chown=node:node /app/prisma ./prisma
+COPY --from=builder --chown=node:node /app/dist ./dist
+
+USER node
+
+# Loopback-only health/readiness server inside the worker namespace.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+  CMD ["node", "-e", "const port = process.env.WORKER_HEALTH_PORT || '5090'; fetch('http://127.0.0.1:' + port + '/ready').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1));"]
+
+ENTRYPOINT ["node", "dist/monitoring/worker-entrypoint.js"]
+CMD ["--mode", "simulated", "--health-port", "5090"]

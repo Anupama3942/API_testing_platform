@@ -47,6 +47,7 @@ jobs:
       - run: npm ci
       - run: npx prisma generate
       - run: npx prisma validate
+      - run: npm run lint
       - run: npm run build
       - name: Prepare isolated database and signing secret
         env:
@@ -116,3 +117,38 @@ jobs:
           node-version: '22'
           package-manager-cache: false
       - run: npm audit --audit-level=high
+
+  containers:
+    name: Container builds and security gate checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Build API and Worker container images
+        working-directory: backend
+        run: |
+          docker build -f Dockerfile.api -t nextroapi-api:ci .
+          docker build -f Dockerfile.worker -t nextroapi-worker:ci .
+      - name: Verify non-root execution and ADR 0004 security gates
+        run: |
+          api_uid="$(docker run --rm --entrypoint id nextroapi-api:ci -u)"
+          worker_uid="$(docker run --rm --entrypoint id nextroapi-worker:ci -u)"
+          test "$api_uid" != "0"
+          test "$worker_uid" != "0"
+          ci_jwt_secret="$(node -e 'process.stdout.write(require("node:crypto").randomBytes(48).toString("hex"))')"
+          printf '::add-mask::%s\n' "$ci_jwt_secret"
+          ! docker run --rm \
+            -e "JWT_SECRET=$ci_jwt_secret" \
+            -e "DATABASE_URL=postgresql://unused@127.0.0.1:5432/unused?schema=ci_unused" \
+            -e "MONITORING_MODE=live" \
+            nextroapi-api:ci
+          ! docker run --rm nextroapi-worker:ci --mode gated-live --health-port 0
+      - name: Syntax-check and dry-run worker egress verification script
+        run: |
+          bash -n scripts/verify-worker-egress.sh
+          docker run --rm \
+            -v "$PWD/scripts/verify-worker-egress.sh:/tmp/verify-worker-egress.sh:ro" \
+            --entrypoint bash nextroapi-worker:ci \
+            /tmp/verify-worker-egress.sh --dry-run

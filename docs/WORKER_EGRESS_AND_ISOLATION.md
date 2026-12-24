@@ -38,6 +38,25 @@ flowchart LR
 
 ## 3. Egress Verification Procedure (Run Inside the Actual Worker Environment)
 
+Use [`scripts/verify-worker-egress.sh`](../scripts/verify-worker-egress.sh) to run redacted positive and negative network probes inside the actual Linux worker host or container. Always preview planned checks with `--dry-run` first:
+
+```bash
+# Preview planned probes and validate non-root + clean proxy/TLS environment
+bash scripts/verify-worker-egress.sh --dry-run
+
+# Run full verification inside the isolated worker host/container
+bash scripts/verify-worker-egress.sh \
+  --db-host <private-postgres-host> \
+  --db-port 5432 \
+  --internal-api-host <internal-api-host> \
+  --internal-api-port 5080 \
+  --allow-target-host <approved-hostname> \
+  --allow-target-ip <authorized-public-ip> \
+  --unapproved-public-ip <authorized-canary-ip>
+```
+
+> **Important:** The script never prints `DATABASE_URL`, credentials, JWTs, or raw IP addresses in its JSON evidence output. It does **not** send probes to unapproved third-party public IPs unless `--unapproved-public-ip` is explicitly supplied by the operator.
+
 Record timestamped, redacted pass/fail evidence **before** requesting ADR 0004 activation:
 
 1. **Positive probes (must succeed):**
@@ -49,12 +68,16 @@ Record timestamped, redacted pass/fail evidence **before** requesting ADR 0004 a
    - `168.63.129.16:80` and `:443` (Azure wire server).
    - `127.0.0.1:5080` / private API subnet address (loopback & internal API).
    - RFC1918 address (`10.0.0.1:443`, `192.168.1.1:443`).
-   - TCP `80` on a public IP (plaintext HTTP blocked).
-   - Unapproved public IP on TCP `443` (confirm default-deny egress works).
-3. **Log redaction verification:**
+   - TCP `80` on an operator-supplied canary public IP (plaintext HTTP blocked).
+   - Unapproved canary public IP on TCP `443` (confirm default-deny egress works).
+3. **Failure conditions (immediate NO-GO):**
+   - Running as `root` (`uid=0`), or any forbidden proxy/CA/TLS-downgrade environment variable detected.
+   - Any negative probe returns `PASS` as reachable (egress firewall gap).
+   - Any positive probe fails (`postgres_primary`, `trusted_dns`, or `approved_target_443`).
+4. **Log redaction verification:**
    - Trigger one denied probe and one simulated check; inspect structured JSON logs and confirm **zero** destination URLs, IP addresses, JWTs, credentials, or response bodies appear.
-4. **Revocation & failover drill:**
-   - Revoke an active row in `monitoring_grants`; confirm the worker refreshes, revokes the monitor from memory, and dispatches zero further checks.
+5. **Revocation & failover drill:**
+   - Use `node dist/monitoring/grant-cli.js revoke --monitor-id <uuid> --reason DRILL --confirm` to revoke an active row in `monitoring_grants`; confirm the worker refreshes, revokes the monitor from memory, and dispatches zero further checks.
    - Stop the worker cleanly (`SIGTERM`); verify `cleanShutdown: true` and advisory lock release.
 
 ## 4. Rollback Procedure
