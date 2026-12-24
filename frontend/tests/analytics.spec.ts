@@ -448,15 +448,32 @@ test("enforces honest provenance separation, neutral non-LIVE styling, and no UR
   await expect(page.locator("body")).not.toContainText("private.internal.example");
 
   // Switching to simulated shows warning notice, dashed SVG stroke, and honest non-real disclaimer.
-  await page.getByRole("button", { name: "Inspect simulated checks" }).click();
+  await Promise.all([
+    page.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return url.pathname === "/api/analytics/overview" &&
+        url.searchParams.get("source") === "SIMULATED" &&
+        response.status() === 200;
+    }),
+    page.getByRole("button", { name: "Inspect simulated checks" }).click(),
+  ]);
   await expect(page.getByText("Source: Simulated fixture data · Not real endpoint checks")).toBeVisible();
   await expect(page.locator("path.chart-line-avg")).toHaveAttribute("stroke-dasharray", "4 3");
   await expect(page.locator("path.chart-line-p95")).toHaveAttribute("stroke-dasharray", "6 4");
   await expect(page.getByLabel("Analytics summary metrics").getByText("91.67%")).toBeVisible();
 
-  // Switching to UNKNOWN shows unverified legacy disclaimer.
-  await page.getByRole("button", { name: "Unknown legacy", exact: true }).click();
+  // Switching to UNKNOWN waits for the overview request to settle and shows the unverified legacy disclaimer.
+  await Promise.all([
+    page.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return url.pathname === "/api/analytics/overview" &&
+        url.searchParams.get("source") === "UNKNOWN" &&
+        response.status() === 200;
+    }),
+    page.getByRole("button", { name: "Unknown legacy", exact: true }).click(),
+  ]);
   await expect(page.getByText("Source: Unknown legacy provenance · Excluded from live metrics")).toBeVisible();
+  await expect(page.getByText("Unknown legacy: 3")).toBeVisible();
 
   const overviewCalls = seen.filter((r) => r.path === "/api/analytics/overview");
   expect(overviewCalls.map((r) => r.search.get("source"))).toEqual(["LIVE", "SIMULATED", "UNKNOWN"]);
