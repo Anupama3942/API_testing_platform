@@ -2,11 +2,12 @@ import {
   isMonitorId, monitorValidationFields, readAnalyticsOverview, readDatabaseHealth,
   readIncidentDetail, readIncidentList, readLogin, readMonitorAnalytics, readMonitorChecks,
   readMonitorDetail, readMonitorList, readMonitorSummary, readNotificationItemResponse,
-  readNotificationList, readNotificationUnreadCount, readPlatformHealth, readProfile,
+  readNotificationList, readNotificationPreferences, readNotificationUnreadCount, readPlatformHealth, readProfile,
 } from "./contracts";
 import type {
   AnalyticsOverviewQuery, Credentials, IncidentListQuery, MonitorAnalyticsQuery,
   MonitorChecksQuery, MonitorFields, MonitorQuery, NotificationListQuery, Registration,
+  UpdateNotificationPreferencesInput,
 } from "./contracts";
 
 function resolveOrigin(value: string | undefined): string | null {
@@ -52,7 +53,7 @@ export class ApiError extends Error {
 interface RequestOptions {
   path: string;
   token?: string;
-  body?: Credentials | Registration | Partial<MonitorFields>;
+  body?: Credentials | Registration | Partial<MonitorFields> | UpdateNotificationPreferencesInput;
   method?: "PATCH" | "DELETE";
   signal: AbortSignal;
 }
@@ -62,6 +63,7 @@ const analyticsOverviewBasePath = "/api/analytics/overview";
 const incidentsBasePath = "/api/incidents";
 const notificationsBasePath = "/api/notifications";
 const notificationsUnreadPath = "/api/notifications/unread-count";
+const notificationPreferencesPath = "/api/notification-preferences";
 
 function notificationReadPath(id: string) {
   if (!isMonitorId(id)) throw new ApiError("configuration");
@@ -155,6 +157,7 @@ async function request<T>(
   const notificationEndpoint =
     url.pathname === notificationsBasePath ||
     url.pathname === notificationsUnreadPath ||
+    url.pathname === notificationPreferencesPath ||
     !!(notificationReadMatch && isMonitorId(notificationReadMatch[1]));
   const protectedEndpoint =
     monitorEndpoint || analyticsOverviewEndpoint || incidentEndpoint || notificationEndpoint;
@@ -250,6 +253,10 @@ export const api = {
     request({ path: notificationsUnreadPath, token, signal }, readNotificationUnreadCount, [200]),
   markNotificationRead: (token: string, id: string, signal: AbortSignal) =>
     request({ path: notificationReadPath(id), token, method: "PATCH", signal }, readNotificationItemResponse, [200]),
+  getNotificationPreferences: (token: string, signal: AbortSignal) =>
+    request({ path: notificationPreferencesPath, token, signal }, readNotificationPreferences, [200]),
+  updateNotificationPreferences: (token: string, body: UpdateNotificationPreferencesInput, signal: AbortSignal) =>
+    request({ path: notificationPreferencesPath, token, method: "PATCH", body, signal }, readNotificationPreferences, [200]),
   platformHealth: (signal: AbortSignal) =>
     request({ path: "/api/health", signal }, readPlatformHealth, [200]),
   databaseHealth: (signal: AbortSignal) =>

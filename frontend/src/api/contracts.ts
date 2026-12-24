@@ -1033,3 +1033,30 @@ export function readNotificationList(value: unknown): NotificationListData {
 export function readNotificationItemResponse(value: unknown): NotificationItem {
   return readNotificationItem(success(value).data);
 }
+
+export interface NotificationPreferences {
+  incidentOpenedEnabled: boolean;
+  incidentResolvedEnabled: boolean;
+  updatedAt: string | null;
+}
+
+export interface UpdateNotificationPreferencesInput {
+  incidentOpenedEnabled?: boolean;
+  incidentResolvedEnabled?: boolean;
+}
+
+export function readNotificationPreferences(value: unknown): NotificationPreferences {
+  const data = record(success(value).data);
+  if (
+    typeof data.incidentOpenedEnabled !== "boolean" ||
+    typeof data.incidentResolvedEnabled !== "boolean"
+  ) {
+    return invalid();
+  }
+  const updatedAt = data.updatedAt === null ? null : date(data.updatedAt);
+  return {
+    incidentOpenedEnabled: data.incidentOpenedEnabled,
+    incidentResolvedEnabled: data.incidentResolvedEnabled,
+    updatedAt,
+  };
+}

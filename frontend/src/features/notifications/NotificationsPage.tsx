@@ -121,9 +121,14 @@ export default function NotificationsPage() {
             In-app alerts generated atomically when incidents open or resolve. Provenance is strictly separated.
           </p>
         </div>
-        <button type="button" className="button button-secondary" onClick={retry}>
-          <Icon name="refresh" /> Refresh
-        </button>
+        <div className="section-actions">
+          <Link className="button button-secondary" to="/settings/notifications">
+            <Icon name="settings" /> Settings
+          </Link>
+          <button type="button" className="button button-secondary" onClick={retry}>
+            <Icon name="refresh" /> Refresh
+          </button>
+        </div>
       </header>
 
       <section className="notification-controls" aria-label="Notification filters">
