@@ -19,7 +19,7 @@ jobs:
       run:
         working-directory: backend
     env:
-      DATABASE_URL: postgresql://postgres@127.0.0.1:5432/monitor_ci?schema=public
+      DATABASE_URL: postgresql://postgres@127.0.0.1:5432/monitor_ci?schema=ci_test
       SHADOW_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/monitor_ci_shadow?schema=public
     services:
       postgres:
@@ -53,11 +53,27 @@ jobs:
           POSTGRES_SERVICE_ID: ${{ job.services.postgres.id }}
         run: |
           docker exec "$POSTGRES_SERVICE_ID" createdb -U postgres monitor_ci_shadow
+          ci_test_schema="ci_test_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
+          if ! [[ "$ci_test_schema" =~ ^[a-zA-Z_][a-zA-Z0-9_]{0,62}$ ]] || [ "${ci_test_schema,,}" = "public" ]; then
+            echo "Invalid CI test schema name" >&2
+            exit 1
+          fi
+          docker exec "$POSTGRES_SERVICE_ID" psql -U postgres -d monitor_ci -v ON_ERROR_STOP=1 -c "CREATE SCHEMA \"$ci_test_schema\""
+          printf 'CI_TEST_SCHEMA=%s\n' "$ci_test_schema" >> "$GITHUB_ENV"
+          printf 'DATABASE_URL=postgresql://postgres@127.0.0.1:5432/monitor_ci?schema=%s\n' "$ci_test_schema" >> "$GITHUB_ENV"
           ci_jwt_secret="$(node -e 'process.stdout.write(require("node:crypto").randomBytes(48).toString("hex"))')"
           printf '::add-mask::%s\n' "$ci_jwt_secret"
           printf 'JWT_SECRET=%s\n' "$ci_jwt_secret" >> "$GITHUB_ENV"
       - run: npx prisma migrate deploy
       - run: npm test
+      - name: Clean up disposable test schema
+        if: always() && env.CI_TEST_SCHEMA != ''
+        env:
+          POSTGRES_SERVICE_ID: ${{ job.services.postgres.id }}
+        run: |
+          if [[ "$CI_TEST_SCHEMA" =~ ^[a-zA-Z_][a-zA-Z0-9_]{0,62}$ ]] && [ "${CI_TEST_SCHEMA,,}" != "public" ]; then
+            docker exec "$POSTGRES_SERVICE_ID" psql -U postgres -d monitor_ci -v ON_ERROR_STOP=1 -c "DROP SCHEMA IF EXISTS \"$CI_TEST_SCHEMA\" CASCADE"
+          fi
 
   frontend:
     name: Frontend build, lint, and browser tests
