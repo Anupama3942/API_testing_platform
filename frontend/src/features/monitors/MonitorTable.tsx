@@ -1,3 +1,4 @@
+import { Link } from "react-router";
 import type { MonitorRow } from "../../api/contracts";
 import MonitorStoredStatus from "../../components/MonitorStoredStatus";
 
@@ -49,6 +50,9 @@ function MonitorTableRow({ row, blocked, onAction }: {
         }}>
           <summary className="button button-secondary">Actions<span className="sr-only"> for {row.name}</span></summary>
           <div className="monitor-action-panel">
+            <Link className="monitor-action-link" to={`/monitors/${row.id}/analytics`}>
+              Analytics<span className="sr-only"> for {row.name}</span>
+            </Link>
             {(["edit", "toggle", "delete"] as const).map((action) => (
               <button key={action} type="button" disabled={blocked} className={action === "delete" ? "monitor-danger" : undefined}
                 onClick={(event) => {

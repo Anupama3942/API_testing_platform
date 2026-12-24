@@ -20,6 +20,173 @@ export interface LoginResult {
 }
 
 export type CheckSource = "UNKNOWN" | "SIMULATED" | "LIVE";
+export type CheckStatus = "UP" | "DOWN";
+export type AnalyticsRange = "24h" | "7d" | "30d";
+export type AnalyticsBucketSize = "1h" | "6h" | "1d";
+export type SafeCheckErrorCode =
+  | "UNEXPECTED_STATUS"
+  | "REDIRECT_REFUSED"
+  | "TIMEOUT"
+  | "NETWORK_FAILURE"
+  | "LEGACY_ERROR";
+export type CheckProvenanceClass =
+  | "LIVE_RECORDED"
+  | "SIMULATED_FIXTURE"
+  | "UNKNOWN_LEGACY";
+
+export interface AnalyticsProvenance {
+  source: CheckSource;
+  provenanceClass: CheckProvenanceClass;
+  eligibleForLiveAnalytics: boolean;
+  attestationStatus: "UNATTESTED";
+  disclaimer: string;
+}
+
+export interface AnalyticsMeasurementBasis {
+  successRateBasis: "OBSERVED_CHECKS_ONLY";
+  latencyPolicy: "MEASURED_RESPONSES_INCLUDING_HTTP_DOWN";
+  smallSampleThreshold: number;
+  includesHistoryAcrossConfigResets: boolean;
+}
+
+export interface AnalyticsTimeWindow {
+  range: AnalyticsRange;
+  start: string;
+  end: string;
+  boundary: "HALF_OPEN_START_INCLUSIVE_END_EXCLUSIVE";
+}
+
+export interface AnalyticsBucketWindow extends AnalyticsTimeWindow {
+  bucketSize: AnalyticsBucketSize;
+  bucketSeconds: number;
+  bucketCount: number;
+}
+
+export interface AnalyticsMonitorProjection {
+  id: string;
+  name: string;
+  method: "GET" | "HEAD";
+  isActive: boolean;
+  status: "UP" | "DOWN" | "PENDING";
+  statusSource: CheckSource;
+}
+
+export type ProvenanceCounts = Record<CheckSource, number>;
+
+export interface LatencySummary {
+  sampleCount: number;
+  excludedCount: number;
+  isLowSample: boolean;
+  avgMs: number | null;
+  minMs: number | null;
+  maxMs: number | null;
+  p50Ms: number | null;
+  p95Ms: number | null;
+  p99Ms: number | null;
+}
+
+export interface AnalyticsSummary {
+  totalChecks: number;
+  upChecks: number;
+  downChecks: number;
+  observedSuccessRate: number | null;
+  latency: LatencySummary;
+}
+
+export interface AnalyticsSeriesPoint {
+  bucketStart: string;
+  totalChecks: number;
+  upChecks: number;
+  downChecks: number;
+  observedSuccessRate: number | null;
+  avgResponseTimeMs: number | null;
+  p95ResponseTimeMs: number | null;
+  latencySampleCount: number;
+}
+
+export interface PaginationMeta {
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+}
+
+export interface MonitorCheckHistoryItem {
+  id: string;
+  monitorId: string;
+  status: CheckStatus;
+  source: CheckSource;
+  statusCode: number | null;
+  responseTime: number | null;
+  errorCode: SafeCheckErrorCode | null;
+  checkedAt: string;
+}
+
+export interface MonitorChecksMeta {
+  monitor: AnalyticsMonitorProjection;
+  window: AnalyticsTimeWindow;
+  provenance: AnalyticsProvenance;
+}
+
+export interface MonitorChecksResult {
+  rows: MonitorCheckHistoryItem[];
+  meta: MonitorChecksMeta;
+  pagination: PaginationMeta;
+}
+
+export interface MonitorAnalyticsData {
+  monitor: AnalyticsMonitorProjection;
+  window: AnalyticsBucketWindow;
+  provenance: AnalyticsProvenance;
+  basis: AnalyticsMeasurementBasis;
+  hasData: boolean;
+  summary: AnalyticsSummary;
+  provenanceCounts: ProvenanceCounts;
+  series: AnalyticsSeriesPoint[];
+}
+
+export interface AnalyticsOverviewMonitorRow extends AnalyticsMonitorProjection {
+  totalChecks: number;
+  upChecks: number;
+  downChecks: number;
+  observedSuccessRate: number | null;
+  avgResponseTimeMs: number | null;
+  p95ResponseTimeMs: number | null;
+  provenanceCounts: ProvenanceCounts;
+}
+
+export interface AnalyticsOverviewData {
+  window: AnalyticsBucketWindow;
+  provenance: AnalyticsProvenance;
+  basis: AnalyticsMeasurementBasis;
+  hasData: boolean;
+  monitorCounts: { total: number; active: number; disabled: number };
+  summary: AnalyticsSummary;
+  provenanceCounts: ProvenanceCounts;
+  series: AnalyticsSeriesPoint[];
+  monitors: AnalyticsOverviewMonitorRow[];
+  pagination: PaginationMeta;
+}
+
+export interface AnalyticsOverviewQuery {
+  range: AnalyticsRange;
+  source: CheckSource;
+  page: number;
+  limit: number;
+}
+
+export interface MonitorAnalyticsQuery {
+  range: AnalyticsRange;
+  source: CheckSource;
+}
+
+export interface MonitorChecksQuery {
+  range: AnalyticsRange;
+  source: CheckSource;
+  status?: CheckStatus;
+  page: number;
+  limit: number;
+}
 
 export interface MonitorRow {
   id: string;
@@ -223,4 +390,313 @@ export function readDatabaseHealth(value: unknown, httpStatus: number): Database
     };
   }
   return invalid();
+}
+
+const provenanceClassBySource: Readonly<Record<CheckSource, CheckProvenanceClass>> = {
+  LIVE: "LIVE_RECORDED",
+  SIMULATED: "SIMULATED_FIXTURE",
+  UNKNOWN: "UNKNOWN_LEGACY",
+};
+
+const safeErrorCodes = new Set<string>([
+  "UNEXPECTED_STATUS", "REDIRECT_REFUSED", "TIMEOUT", "NETWORK_FAILURE", "LEGACY_ERROR",
+]);
+
+function strictCheckSource(value: unknown): CheckSource {
+  if (value === "LIVE" || value === "SIMULATED" || value === "UNKNOWN") return value;
+  return invalid();
+}
+
+function analyticsRange(value: unknown): AnalyticsRange {
+  if (value === "24h" || value === "7d" || value === "30d") return value;
+  return invalid();
+}
+
+function bucketSize(value: unknown): AnalyticsBucketSize {
+  if (value === "1h" || value === "6h" || value === "1d") return value;
+  return invalid();
+}
+
+function nullableNonNegativeNumber(value: unknown, max = Number.MAX_VALUE): number | null {
+  if (value === null) return null;
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > max) return invalid();
+  return value;
+}
+
+function nullableInteger(value: unknown, min: number, max: number): number | null {
+  if (value === null) return null;
+  return integer(value, min, max);
+}
+
+function readProvenance(value: unknown): AnalyticsProvenance {
+  const data = record(value);
+  const source = strictCheckSource(data.source);
+  if (data.provenanceClass !== provenanceClassBySource[source] ||
+      data.eligibleForLiveAnalytics !== (source === "LIVE") ||
+      data.attestationStatus !== "UNATTESTED") {
+    return invalid();
+  }
+  return {
+    source,
+    provenanceClass: provenanceClassBySource[source],
+    eligibleForLiveAnalytics: data.eligibleForLiveAnalytics,
+    attestationStatus: "UNATTESTED",
+    disclaimer: text(data.disclaimer),
+  };
+}
+
+function readMeasurementBasis(value: unknown): AnalyticsMeasurementBasis {
+  const data = record(value);
+  if (data.successRateBasis !== "OBSERVED_CHECKS_ONLY" ||
+      data.latencyPolicy !== "MEASURED_RESPONSES_INCLUDING_HTTP_DOWN" ||
+      typeof data.includesHistoryAcrossConfigResets !== "boolean") {
+    return invalid();
+  }
+  return {
+    successRateBasis: data.successRateBasis,
+    latencyPolicy: data.latencyPolicy,
+    smallSampleThreshold: integer(data.smallSampleThreshold, 1, 1000),
+    includesHistoryAcrossConfigResets: data.includesHistoryAcrossConfigResets,
+  };
+}
+
+function readTimeWindow(value: unknown): AnalyticsTimeWindow {
+  const data = record(value);
+  const start = date(data.start);
+  const end = date(data.end);
+  if (data.boundary !== "HALF_OPEN_START_INCLUSIVE_END_EXCLUSIVE" || Date.parse(start) >= Date.parse(end)) {
+    return invalid();
+  }
+  return { range: analyticsRange(data.range), start, end, boundary: data.boundary };
+}
+
+function readBucketWindow(value: unknown): AnalyticsBucketWindow {
+  const data = record(value);
+  const base = readTimeWindow(data);
+  return {
+    ...base,
+    bucketSize: bucketSize(data.bucketSize),
+    bucketSeconds: integer(data.bucketSeconds, 1),
+    bucketCount: integer(data.bucketCount, 1, 100),
+  };
+}
+
+function readMonitorProjection(value: unknown): AnalyticsMonitorProjection {
+  const data = record(value);
+  const id = text(data.id);
+  const { method, status, isActive } = data;
+  if (!isMonitorId(id) ||
+      (method !== "GET" && method !== "HEAD") ||
+      (status !== "UP" && status !== "DOWN" && status !== "PENDING") ||
+      typeof isActive !== "boolean") {
+    return invalid();
+  }
+  // Explicitly construct an allowlisted object so any stray `url` field is discarded.
+  return {
+    id,
+    name: text(data.name),
+    method,
+    isActive,
+    status,
+    statusSource: strictCheckSource(data.statusSource),
+  };
+}
+
+function readProvenanceCounts(value: unknown): ProvenanceCounts {
+  const data = record(value);
+  return {
+    LIVE: integer(data.LIVE, 0),
+    SIMULATED: integer(data.SIMULATED, 0),
+    UNKNOWN: integer(data.UNKNOWN, 0),
+  };
+}
+
+function readLatencySummary(value: unknown): LatencySummary {
+  const data = record(value);
+  if (typeof data.isLowSample !== "boolean") return invalid();
+  return {
+    sampleCount: integer(data.sampleCount, 0),
+    excludedCount: integer(data.excludedCount, 0),
+    isLowSample: data.isLowSample,
+    avgMs: nullableNonNegativeNumber(data.avgMs),
+    minMs: nullableNonNegativeNumber(data.minMs),
+    maxMs: nullableNonNegativeNumber(data.maxMs),
+    p50Ms: nullableNonNegativeNumber(data.p50Ms),
+    p95Ms: nullableNonNegativeNumber(data.p95Ms),
+    p99Ms: nullableNonNegativeNumber(data.p99Ms),
+  };
+}
+
+function readAnalyticsSummary(value: unknown): AnalyticsSummary {
+  const data = record(value);
+  const totalChecks = integer(data.totalChecks, 0);
+  const upChecks = integer(data.upChecks, 0);
+  const downChecks = integer(data.downChecks, 0);
+  const latency = readLatencySummary(data.latency);
+  if (upChecks + downChecks !== totalChecks ||
+      latency.sampleCount + latency.excludedCount !== totalChecks) {
+    return invalid();
+  }
+  return {
+    totalChecks,
+    upChecks,
+    downChecks,
+    observedSuccessRate: nullableNonNegativeNumber(data.observedSuccessRate, 100),
+    latency,
+  };
+}
+
+function readSeries(value: unknown, expectedCount: number): AnalyticsSeriesPoint[] {
+  if (!Array.isArray(value) || value.length !== expectedCount) return invalid();
+  return value.map((item) => {
+    const data = record(item);
+    const totalChecks = integer(data.totalChecks, 0);
+    const upChecks = integer(data.upChecks, 0);
+    const downChecks = integer(data.downChecks, 0);
+    const latencySampleCount = integer(data.latencySampleCount, 0);
+    if (upChecks + downChecks !== totalChecks || latencySampleCount > totalChecks) return invalid();
+    return {
+      bucketStart: date(data.bucketStart),
+      totalChecks,
+      upChecks,
+      downChecks,
+      observedSuccessRate: nullableNonNegativeNumber(data.observedSuccessRate, 100),
+      avgResponseTimeMs: nullableNonNegativeNumber(data.avgResponseTimeMs),
+      p95ResponseTimeMs: nullableNonNegativeNumber(data.p95ResponseTimeMs),
+      latencySampleCount,
+    };
+  });
+}
+
+function readPagination(value: unknown, maxPage: number, maxLimit: number, maxOffset: number): PaginationMeta {
+  const metadata = record(value);
+  const page = integer(metadata.page, 1, maxPage);
+  const limit = integer(metadata.limit, 1, maxLimit);
+  const total = integer(metadata.total, 0);
+  const totalPages = integer(metadata.totalPages, 0);
+  if (totalPages !== Math.ceil(total / limit) || (page - 1) * limit > maxOffset) return invalid();
+  return { page, limit, total, totalPages };
+}
+
+function readCheckErrorCode(value: unknown): SafeCheckErrorCode | null {
+  if (value === null) return null;
+  if (typeof value === "string" && safeErrorCodes.has(value)) return value as SafeCheckErrorCode;
+  return invalid();
+}
+
+export function readMonitorChecks(value: unknown): MonitorChecksResult {
+  const result = success(value);
+  const metaRecord = record(result.meta);
+  const monitor = readMonitorProjection(metaRecord.monitor);
+  const window = readTimeWindow(metaRecord.window);
+  const provenance = readProvenance(metaRecord.provenance);
+  const pagination = readPagination(result.pagination, 500, 100, 10_000);
+  const expectedLength = pagination.page > pagination.totalPages
+    ? 0
+    : Math.min(pagination.limit, pagination.total - (pagination.page - 1) * pagination.limit);
+  if (!Array.isArray(result.data) || result.data.length !== expectedLength) return invalid();
+
+  const rows: MonitorCheckHistoryItem[] = result.data.map((item) => {
+    const data = record(item);
+    const id = text(data.id);
+    const monitorId = text(data.monitorId);
+    const source = strictCheckSource(data.source);
+    if (!isMonitorId(id) ||
+        !isMonitorId(monitorId) ||
+        monitorId !== monitor.id ||
+        source !== provenance.source ||
+        (data.status !== "UP" && data.status !== "DOWN")) {
+      return invalid();
+    }
+    return {
+      id,
+      monitorId,
+      status: data.status,
+      source,
+      statusCode: nullableInteger(data.statusCode, 100, 599),
+      responseTime: nullableInteger(data.responseTime, 0, Number.MAX_SAFE_INTEGER),
+      errorCode: readCheckErrorCode(data.errorCode),
+      checkedAt: date(data.checkedAt),
+    };
+  });
+
+  return { rows, meta: { monitor, window, provenance }, pagination };
+}
+
+export function readMonitorAnalytics(value: unknown): MonitorAnalyticsData {
+  const data = record(success(value).data);
+  const monitor = readMonitorProjection(data.monitor);
+  const window = readBucketWindow(data.window);
+  const provenance = readProvenance(data.provenance);
+  const basis = readMeasurementBasis(data.basis);
+  const summary = readAnalyticsSummary(data.summary);
+  const provenanceCounts = readProvenanceCounts(data.provenanceCounts);
+  if (typeof data.hasData !== "boolean" || data.hasData !== (summary.totalChecks > 0)) return invalid();
+  return {
+    monitor,
+    window,
+    provenance,
+    basis,
+    hasData: data.hasData,
+    summary,
+    provenanceCounts,
+    series: readSeries(data.series, window.bucketCount),
+  };
+}
+
+export function readAnalyticsOverview(value: unknown): AnalyticsOverviewData {
+  const data = record(success(value).data);
+  const window = readBucketWindow(data.window);
+  const provenance = readProvenance(data.provenance);
+  const basis = readMeasurementBasis(data.basis);
+  const countsRecord = record(data.monitorCounts);
+  const total = integer(countsRecord.total, 0);
+  const active = integer(countsRecord.active, 0);
+  const disabled = integer(countsRecord.disabled, 0);
+  if (active + disabled !== total) return invalid();
+  const summary = readAnalyticsSummary(data.summary);
+  const provenanceCounts = readProvenanceCounts(data.provenanceCounts);
+  const pagination = readPagination(data.pagination, 101, 50, 1_000);
+  const expectedLength = pagination.page > pagination.totalPages
+    ? 0
+    : Math.min(pagination.limit, pagination.total - (pagination.page - 1) * pagination.limit);
+  if (pagination.total !== total ||
+      typeof data.hasData !== "boolean" ||
+      data.hasData !== (summary.totalChecks > 0) ||
+      !Array.isArray(data.monitors) ||
+      data.monitors.length !== expectedLength) {
+    return invalid();
+  }
+
+  const monitors: AnalyticsOverviewMonitorRow[] = data.monitors.map((item) => {
+    const row = record(item);
+    const projection = readMonitorProjection(row);
+    const totalChecks = integer(row.totalChecks, 0);
+    const upChecks = integer(row.upChecks, 0);
+    const downChecks = integer(row.downChecks, 0);
+    if (upChecks + downChecks !== totalChecks) return invalid();
+    return {
+      ...projection,
+      totalChecks,
+      upChecks,
+      downChecks,
+      observedSuccessRate: nullableNonNegativeNumber(row.observedSuccessRate, 100),
+      avgResponseTimeMs: nullableNonNegativeNumber(row.avgResponseTimeMs),
+      p95ResponseTimeMs: nullableNonNegativeNumber(row.p95ResponseTimeMs),
+      provenanceCounts: readProvenanceCounts(row.provenanceCounts),
+    };
+  });
+
+  return {
+    window,
+    provenance,
+    basis,
+    hasData: data.hasData,
+    monitorCounts: { total, active, disabled },
+    summary,
+    provenanceCounts,
+    series: readSeries(data.series, window.bucketCount),
+    monitors,
+    pagination,
+  };
 }

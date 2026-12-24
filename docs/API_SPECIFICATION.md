@@ -17,6 +17,9 @@ The local base URL is `http://127.0.0.1:5000`. Send JSON with `Content-Type: app
 | `GET /api/monitors/:id` | Bearer | `200` returns an owned monitor. |
 | `PATCH /api/monitors/:id` | Bearer | `200` returns the updated owned monitor. A changed URL, method, timeout, or expected status resets status to `PENDING`. |
 | `DELETE /api/monitors/:id` | Bearer | `204` with an empty body after deleting the owned monitor and its dependent history and incidents. |
+| `GET /api/monitors/:id/checks` | Bearer | `200` returns paginated check history in `data`, `meta` (`monitor`, `window`, `provenance`), and `pagination`. Defaults to `range=24h`, `source=LIVE`, `page=1`, `limit=20` (`maxPage=500`, `maxLimit=100`, `maxOffset=10000`). Supports optional `status=UP\|DOWN`. Ordered `checkedAt DESC, id DESC`. |
+| `GET /api/monitors/:id/analytics` | Bearer | `200` returns single-monitor `monitor`, `window`, `provenance`, `basis`, `hasData`, `summary`, raw `provenanceCounts`, and fixed-width `series` (`24` × `1h`, `28` × `6h`, `30` × `1d`). Defaults to `range=24h`, `source=LIVE`. |
+| `GET /api/analytics/overview` | Bearer | `200` returns tenant-scoped `window`, `provenance`, `basis`, `hasData`, `monitorCounts`, check-weighted `summary`, raw `provenanceCounts`, `series`, paginated `monitors` (`createdAt DESC, id DESC`), and `pagination`. Defaults to `range=24h`, `source=LIVE`, `page=1`, `limit=10` (`maxPage=101`, `maxLimit=50`, `maxOffset=1000`). |
 
 Auth and Monitor Management use a `success` envelope with `message` and `data` where applicable. Invalid monitor body, path, or list input returns `400`. Missing or invalid authentication returns `401`. A verified token whose account is absent receives `401 User account unavailable` on any protected route. An account lookup failure returns a generic `500 Internal server error`. Missing and non-owned monitor IDs return the same `404`. Consult the [Day 04 guide](day-04-monitor-management.md) for writable fields, validation limits, filters, and examples.
 
@@ -24,8 +27,10 @@ Monitor creates, updates, and deletes may return a `503` with `code: "MONITOR_BU
 
 Monitor list, detail, create, and update include read-only `statusSource` with `UNKNOWN`, `SIMULATED`, or `LIVE`. Status filters still use `UP`, `DOWN`, and `PENDING`. The UI treats missing or unrecognized source values as `UNKNOWN` and shows `PENDING` as **Not checked**. Create and update reject client-supplied `source` and `statusSource`. The delete response remains empty.
 
-The `/api/auth` and `/api/monitors` scopes send `Cache-Control: no-store`, including token responses, validation and rate-limit errors, and monitor deletion's empty `204`. Public health behavior is unchanged.
+The `/api/auth`, `/api/monitors`, and `/api/analytics` scopes send `Cache-Control: no-store`, including token responses, validation and rate-limit errors, `404` / `503` responses, and monitor deletion's empty `204`. Public health behavior is unchanged.
+
+Analytics and check-history endpoints default `source` to `LIVE`, reject mixed values such as `ALL`, duplicate-parameter arrays, nested keys, unknown fields, and unbounded pagination offsets with `400`. Responses report `observedSuccessRate` (discrete observed check outcomes, not continuous availability or an SLA) and `provenance` with `attestationStatus: "UNATTESTED"` (no `isVerified` boolean). Destination `url` values are omitted and unrecognized non-null diagnostics (including `""`) map to `errorCode: "LEGACY_ERROR"`. Missing, non-owned, and another tenant's quarantined monitors return the same `404`. See the [Day 08 contract](day-08-monitoring-analytics.md).
 
 ## Planned API surface
 
-The roadmap calls for check history, uptime and response-time metrics, incident retrieval and lifecycle management, and notification settings. Exact paths and payloads remain to be designed alongside their authorization and pagination policies.
+The roadmap calls for incident retrieval and lifecycle management and notification settings. Exact paths and payloads remain to be designed alongside their authorization and pagination policies.

@@ -5,7 +5,7 @@
   "main": "index.js",
   "scripts": {
     "pretest": "npm run build",
-    "test": "tsx --test tests/monitor.integration.test.ts tests/monitoring.unit.test.ts tests/monitoring.integration.test.ts tests/live-monitoring.test.ts",
+    "test": "tsx --test tests/analytics.unit.test.ts tests/analytics.integration.test.ts tests/monitor.integration.test.ts tests/monitoring.unit.test.ts tests/monitoring.integration.test.ts tests/live-monitoring.test.ts",
     "dev": "tsx watch src/server.ts",
     "build": "tsc",
     "start": "node dist/server.js",

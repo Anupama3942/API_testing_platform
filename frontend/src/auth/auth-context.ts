@@ -1,5 +1,19 @@
 import { createContext, useContext } from "react";
-import type { Credentials, MonitorDetail, MonitorFields, MonitorList, MonitorQuery, MonitorSummary, PublicUser } from "../api/contracts";
+import type {
+  AnalyticsOverviewData,
+  AnalyticsOverviewQuery,
+  Credentials,
+  MonitorAnalyticsData,
+  MonitorAnalyticsQuery,
+  MonitorChecksQuery,
+  MonitorChecksResult,
+  MonitorDetail,
+  MonitorFields,
+  MonitorList,
+  MonitorQuery,
+  MonitorSummary,
+  PublicUser,
+} from "../api/contracts";
 
 export type AuthState =
   | { status: "signed-out"; notice?: "expired" }
@@ -16,6 +30,9 @@ interface AuthContextValue {
   createMonitor: (input: MonitorFields, signal: AbortSignal) => Promise<MonitorDetail>;
   updateMonitor: (id: string, input: Partial<MonitorFields>, signal: AbortSignal) => Promise<MonitorDetail>;
   deleteMonitor: (id: string, signal: AbortSignal) => Promise<void>;
+  getAnalyticsOverview: (query: AnalyticsOverviewQuery, signal: AbortSignal) => Promise<AnalyticsOverviewData>;
+  getMonitorAnalytics: (id: string, query: MonitorAnalyticsQuery, signal: AbortSignal) => Promise<MonitorAnalyticsData>;
+  getMonitorChecks: (id: string, query: MonitorChecksQuery, signal: AbortSignal) => Promise<MonitorChecksResult>;
 }
 
 export const AuthContext = createContext<AuthContextValue | null>(null);
