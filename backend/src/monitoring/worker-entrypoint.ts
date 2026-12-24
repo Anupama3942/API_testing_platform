@@ -296,6 +296,13 @@ export async function startWorkerProcess(
     if (error instanceof WorkerRuntimeError && error.code === "LIVE_ACTIVATION_BLOCKED") {
       throw new WorkerCliError("LIVE_ACTIVATION_BLOCKED");
     }
+    const prismaCode =
+      error && typeof error === "object" && "code" in error && typeof error.code === "string"
+        ? error.code
+        : undefined;
+    if (prismaCode === "P2021" || prismaCode === "P2022") {
+      logger.error("worker.error", { category: "DATABASE_SCHEMA_NOT_READY" });
+    }
     throw error;
   }
 }

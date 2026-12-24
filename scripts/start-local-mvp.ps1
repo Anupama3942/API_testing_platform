@@ -40,6 +40,70 @@ foreach ($p in $portsToCheck) {
   }
 }
 
+# Read-only preflight: fail fast with a clear message if the target schema or required migrations are missing.
+$env:LOCAL_MVP_SCHEMA = $Schema
+try {
+  $preflightScript = @'
+const fs = require("node:fs");
+const path = require("node:path");
+const { Client } = require("pg");
+(async () => {
+  const backendDir = process.cwd();
+  const schema = process.env.LOCAL_MVP_SCHEMA;
+  const envFile = {};
+  for (const line of fs.readFileSync(path.join(backendDir, ".env"), "utf8").split(/\r?\n/)) {
+    const t = line.trim();
+    if (!t || t.startsWith("#")) continue;
+    const i = t.indexOf("=");
+    if (i < 0) continue;
+    let v = t.slice(i + 1).trim();
+    if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) v = v.slice(1, -1);
+    envFile[t.slice(0, i).trim()] = v;
+  }
+  if (!envFile.DATABASE_URL) { console.error("BACKEND_ENV_INCOMPLETE"); process.exit(2); }
+  const migrationsDir = path.join(backendDir, "prisma", "migrations");
+  const expected = fs.readdirSync(migrationsDir, { withFileTypes: true })
+    .filter((d) => d.isDirectory())
+    .map((d) => d.name);
+  const c = new Client({ connectionString: envFile.DATABASE_URL });
+  await c.connect();
+  try {
+    const exists = await c.query("SELECT 1 FROM pg_namespace WHERE nspname = $1", [schema]);
+    if (exists.rows.length === 0) {
+      console.error(`SCHEMA_MISSING: PostgreSQL schema '${schema}' does not exist.`);
+      process.exit(3);
+    }
+    const tbl = await c.query("SELECT tablename FROM pg_tables WHERE schemaname = $1 AND tablename IN ('_prisma_migrations', 'monitoring_grants')", [schema]);
+    const names = new Set(tbl.rows.map((r) => r.tablename));
+    if (!names.has("_prisma_migrations")) {
+      console.error(`MIGRATIONS_MISSING: Schema '${schema}' has no _prisma_migrations table.`);
+      process.exit(4);
+    }
+    const appliedRes = await c.query(`SELECT migration_name FROM "${schema}"."_prisma_migrations" WHERE finished_at IS NOT NULL`);
+    const applied = new Set(appliedRes.rows.map((r) => r.migration_name));
+    const missing = expected.filter((m) => !applied.has(m));
+    if (missing.length > 0 || !names.has("monitoring_grants")) {
+      console.error(`MIGRATIONS_INCOMPLETE: Schema '${schema}' is missing migrations: ${missing.join(", ") || "monitoring_grants"}`);
+      process.exit(5);
+    }
+  } finally {
+    await c.end();
+  }
+})().catch((e) => { console.error("PREFLIGHT_DB_ERROR: " + (e.code || "CONNECTION_FAILED")); process.exit(1); });
+'@
+  Push-Location $BackendDir
+  try {
+    $preflightScript | & node - "$BackendDir"
+  } finally {
+    Pop-Location
+  }
+  if ($LASTEXITCODE -ne 0) {
+    throw "Schema preflight failed for '$Schema' (exit $LASTEXITCODE). Create and migrate '$Schema' first without touching other schemas."
+  }
+} finally {
+  Remove-Item Env:LOCAL_MVP_SCHEMA -ErrorAction SilentlyContinue
+}
+
 if (-not $SkipBuild) {
   Push-Location $BackendDir
   try {
