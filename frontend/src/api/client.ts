@@ -1,8 +1,12 @@
 import {
-  isMonitorId, monitorValidationFields, readDatabaseHealth, readLogin, readMonitorDetail,
-  readMonitorList, readMonitorSummary, readPlatformHealth, readProfile,
+  isMonitorId, monitorValidationFields, readAnalyticsOverview, readDatabaseHealth, readLogin,
+  readMonitorAnalytics, readMonitorChecks, readMonitorDetail, readMonitorList, readMonitorSummary,
+  readPlatformHealth, readProfile,
 } from "./contracts";
-import type { Credentials, MonitorFields, MonitorQuery, Registration } from "./contracts";
+import type {
+  AnalyticsOverviewQuery, Credentials, MonitorAnalyticsQuery, MonitorChecksQuery,
+  MonitorFields, MonitorQuery, Registration,
+} from "./contracts";
 
 function resolveOrigin(value: string | undefined): string | null {
   if (!value?.trim()) return null;
@@ -26,13 +30,21 @@ export class ApiError extends Error {
   readonly status: number | undefined;
   readonly invalidFields: readonly (keyof MonitorFields)[];
   readonly monitorBusy: boolean;
+  readonly writeUnconfirmed: boolean;
 
-  constructor(kind: ApiFailure, status?: number, invalidFields: readonly (keyof MonitorFields)[] = [], monitorBusy = false) {
+  constructor(
+    kind: ApiFailure,
+    status?: number,
+    invalidFields: readonly (keyof MonitorFields)[] = [],
+    monitorBusy = false,
+    writeUnconfirmed = false,
+  ) {
     super("The API request could not be completed.");
     this.kind = kind;
     this.status = status;
     this.invalidFields = invalidFields;
     this.monitorBusy = monitorBusy;
+    this.writeUnconfirmed = writeUnconfirmed;
   }
 }
 
@@ -45,6 +57,7 @@ interface RequestOptions {
 }
 
 const monitorPath = "/api/monitors";
+const analyticsOverviewBasePath = "/api/analytics/overview";
 
 function itemPath(id: string) {
   if (!isMonitorId(id)) throw new ApiError("configuration");
@@ -59,6 +72,32 @@ function listPath(query: MonitorQuery) {
   return `${monitorPath}?${params}`;
 }
 
+function overviewPath(query: AnalyticsOverviewQuery) {
+  const params = new URLSearchParams({
+    range: query.range,
+    source: query.source,
+    page: String(query.page),
+    limit: String(query.limit),
+  });
+  return `${analyticsOverviewBasePath}?${params}`;
+}
+
+function monitorAnalyticsPath(id: string, query: MonitorAnalyticsQuery) {
+  const params = new URLSearchParams({ range: query.range, source: query.source });
+  return `${itemPath(id)}/analytics?${params}`;
+}
+
+function monitorChecksPath(id: string, query: MonitorChecksQuery) {
+  const params = new URLSearchParams({
+    range: query.range,
+    source: query.source,
+    page: String(query.page),
+    limit: String(query.limit),
+  });
+  if (query.status) params.set("status", query.status);
+  return `${itemPath(id)}/checks?${params}`;
+}
+
 async function request<T>(
   options: RequestOptions,
   read: (body: unknown, status: number) => T,
@@ -68,11 +107,13 @@ async function request<T>(
   options.signal.throwIfAborted();
   const url = new URL(options.path, apiOrigin);
   const headers = new Headers({ Accept: "application/json" });
-  const itemId = /^\/api\/monitors\/([^/]+)$/.exec(url.pathname)?.[1];
-  const monitorEndpoint = url.pathname === monitorPath || !!(itemId && isMonitorId(itemId));
+  const itemMatch = /^\/api\/monitors\/([^/]+)(?:\/(checks|analytics))?$/.exec(url.pathname);
+  const monitorEndpoint = url.pathname === monitorPath || !!(itemMatch && isMonitorId(itemMatch[1]));
+  const analyticsOverviewEndpoint = url.pathname === analyticsOverviewBasePath;
+  const protectedEndpoint = monitorEndpoint || analyticsOverviewEndpoint;
   if (options.token !== undefined) {
     if (url.origin !== apiOrigin ||
-        (url.pathname !== "/api/auth/me" && !monitorEndpoint)) {
+        (url.pathname !== "/api/auth/me" && !protectedEndpoint)) {
       throw new ApiError("configuration");
     }
     headers.set("Authorization", `Bearer ${options.token}`);
@@ -100,18 +141,20 @@ async function request<T>(
   if (!expectedStatuses.includes(response.status)) {
     let invalidFields: (keyof MonitorFields)[] = [];
     let monitorBusy = false;
+    let writeUnconfirmed = false;
     if (response.status === 400 && monitorEndpoint && options.body !== undefined) {
       const body: unknown = await response.json().catch(() => null);
       options.signal.throwIfAborted();
       invalidFields = monitorValidationFields(body);
     }
-    if (response.status === 503 && monitorEndpoint && (options.method !== undefined || options.body !== undefined)) {
+    if (response.status === 503 && protectedEndpoint) {
       const body: unknown = await response.json().catch(() => null);
       options.signal.throwIfAborted();
-      monitorBusy = typeof body === "object" && body !== null &&
-        "code" in body && body.code === "MONITOR_BUSY";
+      const code = typeof body === "object" && body !== null && "code" in body ? body.code : undefined;
+      monitorBusy = code === "MONITOR_BUSY";
+      writeUnconfirmed = code === "MONITOR_WRITE_UNCONFIRMED";
     }
-    throw new ApiError("http", response.status, invalidFields, monitorBusy);
+    throw new ApiError("http", response.status, invalidFields, monitorBusy, writeUnconfirmed);
   }
   if (response.status === 204) return read(undefined, 204);
 
@@ -144,6 +187,12 @@ export const api = {
     request({ path: itemPath(id), token, body, method: "PATCH", signal }, readMonitorDetail, [200]),
   deleteMonitor: (token: string, id: string, signal: AbortSignal) =>
     request({ path: itemPath(id), token, method: "DELETE", signal }, () => undefined, [204]),
+  analyticsOverview: (token: string, query: AnalyticsOverviewQuery, signal: AbortSignal) =>
+    request({ path: overviewPath(query), token, signal }, readAnalyticsOverview, [200]),
+  monitorAnalytics: (token: string, id: string, query: MonitorAnalyticsQuery, signal: AbortSignal) =>
+    request({ path: monitorAnalyticsPath(id, query), token, signal }, readMonitorAnalytics, [200]),
+  monitorChecks: (token: string, id: string, query: MonitorChecksQuery, signal: AbortSignal) =>
+    request({ path: monitorChecksPath(id, query), token, signal }, readMonitorChecks, [200]),
   platformHealth: (signal: AbortSignal) =>
     request({ path: "/api/health", signal }, readPlatformHealth, [200]),
   databaseHealth: (signal: AbortSignal) =>

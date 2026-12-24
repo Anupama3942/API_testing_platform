@@ -11,8 +11,8 @@
 | 05 | Dashboard and Authentication UI | Implemented. Registration, sign-in, a protected overview, and a not-found route. See the [Day 05 guide](day-05-dashboard-auth-ui.md). |
 | 06 | Monitor Management Frontend | Implemented. Protected configuration CRUD, search, filters, pagination, and activity controls. See the [Day 06 guide](day-06-monitor-management-ui.md). |
 | 07 | Automatic Monitoring Engine | Controlled worker, source-aware scheduling, and durable simulated results on verified disposable PostgreSQL. Ordinary deployments keep the worker off. See the [Day 07 guide](day-07-monitoring-engine.md). |
-| 08 | Uptime and Response Time Analytics | Planned. Live aggregates require explicit `LIVE` results. |
-| 09 | Monitoring History and Charts | Planned. Live history requires explicit `LIVE` results. |
+| 08 | Uptime and Response Time Analytics | Implemented (combined with Day 09 history and chart). Authenticated overview, monitor analytics, paginated check history, strict provenance separation, `observedSuccessRate` semantics, and accessible SVG trend chart. Deployable `LIVE` monitoring remains disabled; owner manual QA pending. See the [Day 08 contract](day-08-monitoring-analytics.md) and [manual QA guide](DAY08_MANUAL_QA_GUIDE.md). |
+| 09 | Monitoring History and Charts | Delivered within Day 08 scope on `feature/monitoring-analytics` (pending owner review and merge). |
 | 10 | Incident Management | Planned. Live incidents require explicit `LIVE` evidence. |
 | 11 | Email Notifications | Planned. Live notifications require explicit `LIVE` evidence. |
 | 12 | Testing and Security Hardening | Planned milestone. Earlier integration coverage already exists. |

@@ -50,20 +50,24 @@
   background: var(--surface);
   box-shadow: 0 4px 12px #18181b12;
 }
-.monitor-action-panel button {
-  display: block;
+.monitor-action-panel button,
+.monitor-action-panel .monitor-action-link {
+  display: flex;
+  align-items: center;
   width: 100%;
   min-height: 44px;
   padding: var(--space-1) var(--space-2);
   border: 0;
   border-radius: var(--radius-control);
   text-align: left;
+  text-decoration: none;
   color: var(--text);
   background: var(--surface);
   cursor: pointer;
 }
 .monitor-action-panel .monitor-danger { color: var(--error); }
-.monitor-action-panel button:hover:not(:disabled) { background: var(--hover-surface); }
+.monitor-action-panel button:hover:not(:disabled),
+.monitor-action-panel .monitor-action-link:hover { background: var(--hover-surface); }
 .monitor-action-panel button:disabled { opacity: 0.7; cursor: not-allowed; }
 .delete-dialog {
   width: min(440px, calc(100% - 32px));
