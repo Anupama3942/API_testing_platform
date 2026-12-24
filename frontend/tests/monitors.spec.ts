@@ -243,6 +243,9 @@ test("creates, edits, toggles, confirms deletion, and refreshes the overview", a
 });
 
 test("debounces search, combines filters and discards superseded results", async ({ page }) => {
+  const start = Date.now();
+  // Own every component timer from mount onward, including the initial empty search.
+  await page.clock.install({ time: start });
   const slow = gate();
   const finished = gate();
   const requests = await fixture(page, [
@@ -260,41 +263,54 @@ test("debounces search, combines filters and discards superseded results", async
   await openMonitors(page);
   const search = page.getByLabel("Search by name");
   await expect(page.getByRole("table", { name: "Configured monitors" })).toContainText("Alpha API");
-  const start = Date.now();
-  await page.clock.install({ time: start });
+  // This advances the initial empty-search timer before Alpha is entered.
   await page.clock.pauseAt(start + 60_000);
-  // Filling the input can finish before React's effect registers the debounce timer.
+  // Observe the actual debounce callback separately from React's render and the route handler.
   await search.evaluate((input: HTMLInputElement) => {
     const browser: Window = window;
     const schedule = browser.setTimeout;
-    browser.setTimeout = (...args: Parameters<typeof schedule>) => {
-      const timer = schedule.call(browser, ...args);
-      if (args[1] === 300 && input.value === "Alpha") {
-        input.dataset.debounceScheduled = "true";
-        browser.setTimeout = schedule;
+    browser.setTimeout = (callback, milliseconds, ...args: unknown[]) => {
+      if (milliseconds !== 300 || input.value !== "Alpha" || typeof callback !== "function") {
+        return schedule.call(browser, callback, milliseconds, ...args);
       }
+      browser.setTimeout = schedule;
+      const scheduledAt = browser.performance.now();
+      const timer = schedule.call(browser, (...callbackArgs: unknown[]) => {
+        input.dataset.debounceElapsed = String(browser.performance.now() - scheduledAt);
+        Reflect.apply(callback, browser, callbackArgs);
+      }, milliseconds, ...args);
+      input.dataset.debounceScheduled = "true";
       return timer;
     };
   });
-  await search.fill("Alpha");
-  await expect(search).toHaveAttribute("data-debounce-scheduled", "true");
-  await page.clock.runFor(299);
-  expect(requests.some(({ query }) => query.has("search"))).toBe(false);
-  await page.clock.runFor(1);
-  await expect.poll(() => requests.some(({ query }) => query.get("search") === "Alpha")).toBe(true);
-  await page.clock.resume();
-  await search.fill("Beta");
-  await expect.poll(() => requests.some(({ query }) => query.get("search") === "Beta")).toBe(true);
-  await page.getByLabel("Stored status", { exact: true }).selectOption("DOWN");
-  await page.getByLabel("Activity", { exact: true }).selectOption("false");
-  await expect.poll(() => requests.some(({ query }) => ["Beta", "DOWN", "false", "1"].every((value, index) =>
-    query.get(["search", "status", "isActive", "page"][index]) === value))).toBe(true);
-  await expect(page.getByRole("table", { name: "Configured monitors" })).toContainText("Beta Worker");
-  slow.open();
-  await finished.promise;
-  await expect(page.getByText("Outdated Alpha")).toHaveCount(0);
-  await page.getByLabel("Stored status", { exact: true }).selectOption("UP");
-  await expect(page.getByText("No monitors match your filters.")).toBeVisible();
+  try {
+    await search.fill("Alpha");
+    await expect(search).toHaveAttribute("data-debounce-scheduled", "true");
+    await page.clock.runFor(299);
+    expect(await search.getAttribute("data-debounce-elapsed")).toBeNull();
+    expect(requests.some(({ query }) => query.has("search"))).toBe(false);
+    await page.clock.runFor(1);
+    expect(await search.getAttribute("data-debounce-elapsed")).toBe("300");
+
+    // Advance the fake clock only for the timer assertion. React can now commit while Alpha stays pending.
+    await page.clock.resume();
+    await expect.poll(() => requests.some(({ query }) => query.get("search") === "Alpha")).toBe(true);
+    await expect(page.getByRole("region", { name: "Monitor list" }).getByText("Loading monitors…")).toBeVisible();
+    await search.fill("Beta");
+    await expect.poll(() => requests.some(({ query }) => query.get("search") === "Beta")).toBe(true);
+    await page.getByLabel("Stored status", { exact: true }).selectOption("DOWN");
+    await page.getByLabel("Activity", { exact: true }).selectOption("false");
+    await expect.poll(() => requests.some(({ query }) => ["Beta", "DOWN", "false", "1"].every((value, index) =>
+      query.get(["search", "status", "isActive", "page"][index]) === value))).toBe(true);
+    await expect(page.getByRole("table", { name: "Configured monitors" })).toContainText("Beta Worker");
+    slow.open();
+    await finished.promise;
+    await expect(page.getByText("Outdated Alpha")).toHaveCount(0);
+    await page.getByLabel("Stored status", { exact: true }).selectOption("UP");
+    await expect(page.getByText("No monitors match your filters.")).toBeVisible();
+  } finally {
+    slow.open();
+  }
 });
 
 test("corrects the last page after deletion and retains active filters", async ({ page }) => {

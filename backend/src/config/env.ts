@@ -9,8 +9,10 @@ const envSchema = z.object({
   JWT_SECRET: z.string().min(64),
 
   JWT_EXPIRES_IN: z.enum(["15m", "30m", "1h"]).default("1h"),
-  MONITORING_MODE: z.enum(["off", "simulated"]).default("off"),
-}).refine((settings) => settings.MONITORING_MODE !== "off" || !!settings.DATABASE_URL, {
+  MONITORING_MODE: z.enum(["off", "simulated"], {
+    error: (issue) => issue.input === "live" ? "LIVE_MONITORING_UNAVAILABLE" : undefined,
+  }).default("off"),
+}).refine((settings) => settings.MONITORING_MODE === "simulated" || !!settings.DATABASE_URL, {
   path: ["DATABASE_URL"], message: "An application database is required",
 });
 

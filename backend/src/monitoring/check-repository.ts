@@ -1,13 +1,16 @@
 import { CheckSource, Prisma } from "@prisma/client";
 import type { ConfirmationDatabase } from "./confirmation-database";
 import { MAX_GRANTS } from "./contracts";
-import type { Candidate, CheckOutcome } from "./contracts";
+import type { Candidate, CheckOutcome, Clock } from "./contracts";
+import { createDispatchAuthorization } from "./dispatch-authorization";
+import type { DispatchAuthorization } from "./dispatch-authorization";
 import { boundedTransaction, confirmMonitorTermination, monitorTransaction } from "./monitor-transaction";
 import type { TransactionDatabase } from "./monitor-transaction";
 
 export type Persistence = "saved" | "stale";
 
 export interface CheckRepository {
+  dispatchAuthorization?: DispatchAuthorization;
   candidates(ids: readonly string[]): Promise<Candidate[]>;
   isCurrent(candidate: Candidate): Promise<boolean>;
   save(candidate: Candidate, attemptId: string, outcome: CheckOutcome, signal: AbortSignal): Promise<Persistence>;
@@ -19,10 +22,11 @@ function snapshot(candidate: Candidate) {
   return { id, userId, updatedAt, url, method, interval, timeout, expectedStatus, isActive: true };
 }
 
-export function createCheckRepository(prisma: TransactionDatabase, confirmation: ConfirmationDatabase): CheckRepository {
-  const completed: Prisma.MonitorCheckWhereInput = {
-    source: CheckSource.SIMULATED,
-  };
+export function createCheckRepository(
+  prisma: TransactionDatabase, confirmation: ConfirmationDatabase,
+  source: "SIMULATED" | "LIVE" = CheckSource.SIMULATED, clock?: Clock,
+): CheckRepository {
+  const completed: Prisma.MonitorCheckWhereInput = { source };
   function stillCurrent(candidate: Candidate): Prisma.MonitorWhereInput {
     const newer = candidate.latestCheck ? { checkedAt: { gt: candidate.latestCheck } } : {};
     // Exclude a more recent completed result even if the monitor update shared a timestamp.
@@ -30,6 +34,8 @@ export function createCheckRepository(prisma: TransactionDatabase, confirmation:
   }
 
   return {
+    dispatchAuthorization: source === CheckSource.LIVE ? createDispatchAuthorization(prisma, stillCurrent, clock) : undefined,
+
     async candidates(ids) {
       if (!ids.length) return [];
       const rows = await boundedTransaction(prisma, (tx) => tx.monitor.findMany({
@@ -56,12 +62,12 @@ export function createCheckRepository(prisma: TransactionDatabase, confirmation:
         willWrite();
         const updated = await tx.monitor.updateMany({
           where: stillCurrent(candidate),
-          data: { status: outcome.status, statusSource: CheckSource.SIMULATED },
+          data: { status: outcome.status, statusSource: source },
         });
         signal.throwIfAborted();
         if (updated.count !== 1) return "stale";
         await tx.monitorCheck.create({
-          data: { id: attemptId, monitorId: candidate.id, ...outcome, source: CheckSource.SIMULATED },
+          data: { id: attemptId, monitorId: candidate.id, ...outcome, source },
         });
         signal.throwIfAborted();
         return "saved";
@@ -72,7 +78,7 @@ export function createCheckRepository(prisma: TransactionDatabase, confirmation:
       return confirmMonitorTermination(confirmation, identity, candidate.id, async (query) => {
         const [result] = await query<{ matches: boolean }>(Prisma.sql`
           SELECT checks."monitorId" = ${candidate.id}::uuid
-            AND checks.source::text = ${CheckSource.SIMULATED}
+            AND checks.source::text = ${source}
             AND monitors."userId" = ${candidate.userId}::uuid AS matches
           FROM monitor_checks checks JOIN monitors ON monitors.id = checks."monitorId"
           WHERE checks.id = ${attemptId}::uuid`);

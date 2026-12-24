@@ -2,11 +2,15 @@ import { z } from "zod";
 import { MAX_GRANTS } from "./contracts";
 import type { Candidate, Fixture } from "./contracts";
 
-const grantSchema = z.strictObject({
+export const grantFields = {
   monitorId: z.uuid().transform((value) => value.toLowerCase()),
   userId: z.uuid().transform((value) => value.toLowerCase()),
   url: z.string().max(2048),
   method: z.enum(["GET", "HEAD"]),
+};
+
+const grantSchema = z.strictObject({
+  ...grantFields,
   fixture: z.discriminatedUnion("kind", [
     z.strictObject({ kind: z.literal("response"), statusCode: z.number().int().min(200).max(599) }),
     z.strictObject({ kind: z.literal("network-failure") }),
@@ -26,14 +30,14 @@ function fixtureUrl(value: string): URL | null {
   }
 }
 
-export interface Approval {
+export interface Approval<T = Fixture> {
   destination: string;
-  fixture: Fixture;
+  target: T;
 }
 
-export interface DestinationPolicy {
+export interface DestinationPolicy<T = Fixture> {
   readonly monitorIds: readonly string[];
-  approve(candidate: Candidate): Approval | null;
+  approve(candidate: Candidate): Approval<T> | null;
 }
 
 export function readDestinationPolicy(input: string): DestinationPolicy | null {
@@ -56,7 +60,7 @@ export function readDestinationPolicy(input: string): DestinationPolicy | null {
     approve(candidate) {
       const grant = grants.get(candidate.id);
       if (grant?.userId !== candidate.userId || grant.url !== candidate.url || grant.method !== candidate.method) return null;
-      return { destination: grant.destination, fixture: { ...grant.fixture } };
+      return { destination: grant.destination, target: { ...grant.fixture } };
     },
   };
 }

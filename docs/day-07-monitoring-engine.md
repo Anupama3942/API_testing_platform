@@ -1,6 +1,6 @@
 # Day 07 — Controlled monitoring engine
 
-Day 07 provides a single-process scheduler for canned fixtures on independently verified disposable PostgreSQL. The simulated transport receives only the configured method and fixture outcome. It opens no sockets and resolves no names. Ordinary deployments keep the worker off.
+Day 07A provides a single-process scheduler for canned fixtures on independently verified disposable PostgreSQL. The simulated transport receives only the configured method and fixture outcome. It opens no sockets and resolves no names. Ordinary deployments keep the worker off. [Day 07B live monitoring](day-07b-live-monitoring.md) uses the same worker lifecycle with separate grants and provenance.
 
 ## Operator configuration
 
@@ -96,9 +96,9 @@ stateDiagram-v2
 
 Activity and stored status remain separate. Disabling a monitor preserves status, source, and history. Policy denials, shutdown, and stale results preserve the last projection. The ordinary seed creates configuration only and leaves a previous seed record intact. Checks create no incidents or notifications. Future live consumers must require explicit `LIVE` provenance. [Database design](DATABASE_DESIGN.md#result-provenance)
 
-## Requirements before real transport
+## Requirements before live activation
 
-Real transport requires separate approval, verified permission for every destination, reviewed DNS and connection-time peer checks with normal TLS verification, and default-deny egress independently tested in the actual worker environment. Redirects, ambient proxies, arbitrary request headers, and request bodies stay excluded. Restrict destinations and ports, and bound resolution, sockets, header size, and deadlines. Use controlled isolated fixtures to verify each control. [Security design](SECURITY_DESIGN.md#outbound-monitoring)
+Live activation requires separate approval, verified permission for every destination, and default-deny egress independently tested in the actual worker environment. [Security design](SECURITY_DESIGN.md#outbound-monitoring) · [Live deployment](DEPLOYMENT.md#live-monitoring-egress)
 
 Reservations and CRUD coordination cover one API process. There is no distributed claim or exactly-once guarantee across crashes. One monitor on a one-minute interval can add up to 1,440 rows each day. Keep demonstration runtime and fleet size small. A production rollout needs worker isolation, durable claims, tenant quotas, and a retention policy.
 

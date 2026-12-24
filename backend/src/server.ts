@@ -7,7 +7,7 @@ import { env } from "./config/env";
 import { createCheckRepository } from "./monitoring/check-repository";
 import { simulatedTransport } from "./monitoring/check-runner";
 import { systemClock } from "./monitoring/contracts";
-import type { Diagnostic } from "./monitoring/contracts";
+import type { Diagnostic, Fixture } from "./monitoring/contracts";
 import { readDestinationPolicy } from "./monitoring/destination-policy";
 import { monitorChanges } from "./monitoring/monitor-changes";
 import { MonitoringScheduler } from "./monitoring/scheduler";
@@ -22,8 +22,9 @@ async function startServer(): Promise<void> {
   const server = createServer(app);
   let closeDatabase = () => prisma.$disconnect();
   try {
-    const isolated = await connectMonitoringDatabase(env.MONITORING_MODE, process.env);
-    let worker: MonitoringScheduler | undefined;
+    const isolated = env.MONITORING_MODE === "simulated"
+      ? await connectMonitoringDatabase("simulated", process.env) : undefined;
+    let worker: MonitoringScheduler<Fixture> | undefined;
     if (isolated) {
       closeDatabase = isolated.close;
       const policy = readDestinationPolicy(process.env.MONITORING_GRANTS_JSON ?? "");

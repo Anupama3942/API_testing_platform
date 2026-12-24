@@ -48,9 +48,9 @@ The migration indexes monitor ownership and activity, check history by monitor a
 
 ## Result provenance
 
-`CheckSource` has three values. `UNKNOWN` covers legacy rows and a monitor with no recorded check. `SIMULATED` identifies a controlled fixture result. `LIVE` is reserved for a future approved live writer. Phase 02 adds the enum and two required columns with constant `UNKNOWN` defaults. Legacy results keep their stored status and other fields. Source is never inferred from URLs, timing, or seed conventions.
+`CheckSource` has three values. `UNKNOWN` covers legacy rows and a monitor with no recorded check. `SIMULATED` identifies a controlled fixture result. `LIVE` identifies a check performed through the authorized live transport. Phase 02 adds the enum and two required columns with constant `UNKNOWN` defaults. Legacy results keep their stored status and other fields. Source is never inferred from URLs, timing, or seed conventions.
 
-The fixture writer inserts the check and updates the monitor status and source in one transaction. A change to method, URL, timeout, or expected status resets the projection to `PENDING / UNKNOWN` and retains history. Renaming, rescheduling, or changing activity retains the projection. Use explicit `source = LIVE` predicates for all future live result consumers. When the filtered uptime denominator is zero, report no verified data.
+Each worker inserts the check and updates the monitor status and source in one transaction. Scheduling uses the latest completed check of that worker's source. A change to method, URL, timeout, or expected status resets the projection to `PENDING / UNKNOWN` and retains history. Renaming, rescheduling, or changing activity retains the projection. Use explicit `source = LIVE` predicates for all future live result consumers. When the filtered uptime denominator is zero, report no verified data.
 
 ### Migration and rollback
 

@@ -1,4 +1,5 @@
-import type { CheckOutcome, Clock, ControlledTransport, Fixture } from "./contracts";
+import { DestinationDenied } from "./contracts";
+import type { CheckOutcome, CheckTransport, Clock, ControlledTransport, DispatchExecution } from "./contracts";
 
 // The runtime transport only receives a canned fixture and HTTP method.
 export const simulatedTransport: ControlledTransport = {
@@ -12,15 +13,16 @@ export const simulatedTransport: ControlledTransport = {
   },
 };
 
-interface CheckOptions {
+interface CheckOptions<T> {
   method: "GET" | "HEAD";
   expectedStatus: number;
   timeout: number;
-  fixture: Fixture;
+  target: T;
+  dispatch?: DispatchExecution;
 }
 
-export async function runCheck(
-  transport: ControlledTransport, clock: Clock, options: CheckOptions, cancellation: AbortSignal,
+export async function runCheck<T>(
+  transport: CheckTransport<T>, clock: Clock, options: CheckOptions<T>, cancellation: AbortSignal,
 ): Promise<CheckOutcome | null> {
   if (cancellation.aborted) return null;
   const deadline = new AbortController();
@@ -28,19 +30,30 @@ export async function runCheck(
   const start = clock.monotonicTime();
   const cancelDeadline = clock.schedule(() => deadline.abort(), options.timeout);
   const timeout: CheckOutcome = { status: "DOWN", statusCode: null, responseTime: null, errorMessage: "TIMEOUT" };
-  try {
+  const enforceDeadline = () => {
+    if (clock.monotonicTime() - start >= options.timeout) deadline.abort();
     signal.throwIfAborted();
-    const statusCode = await transport.check(options.method, options.fixture, signal);
+  };
+  try {
+    enforceDeadline();
+    const response = await transport.check(options.method, options.target, signal, {
+      enforceDeadline, dispatch: options.dispatch,
+    });
     if (cancellation.aborted) return null;
     const elapsed = Math.max(0, clock.monotonicTime() - start);
     if (deadline.signal.aborted || elapsed >= options.timeout) return timeout;
-    if (!Number.isInteger(statusCode) || statusCode < 200 || statusCode > 599) throw new Error("Invalid fixture response");
+    const statusCode = typeof response === "number" ? response : response.statusCode;
+    if (!Number.isInteger(statusCode) || statusCode < 200 || statusCode > 599) throw new Error("Invalid check response");
     const responseTime = Math.round(elapsed);
+    if (typeof response !== "number") {
+      return { status: "DOWN", statusCode, responseTime, errorMessage: "REDIRECT_REFUSED" };
+    }
     return statusCode === options.expectedStatus
       ? { status: "UP", statusCode, responseTime, errorMessage: null }
       : { status: "DOWN", statusCode, responseTime, errorMessage: "UNEXPECTED_STATUS" };
-  } catch {
+  } catch (error) {
     if (cancellation.aborted) return null;
+    if (error instanceof DestinationDenied) throw error;
     return deadline.signal.aborted || clock.monotonicTime() - start >= options.timeout
       ? timeout
       : { status: "DOWN", statusCode: null, responseTime: null, errorMessage: "NETWORK_FAILURE" };

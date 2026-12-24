@@ -83,7 +83,7 @@ test("runner compares exact statuses, measures monotonic duration, and never pas
     clock.advance(17);
     return 204;
   } };
-  const options = { method: "HEAD", expectedStatus: 204, timeout: 1000, fixture } as const;
+  const options = { method: "HEAD", expectedStatus: 204, timeout: 1000, target: fixture } as const;
   assert.deepEqual(await runCheck(transport, clock, options, signal),
     { status: "UP", statusCode: 204, responseTime: 17, errorMessage: null });
   assert.deepEqual(await runCheck(transport, clock, { ...options, expectedStatus: 200 }, signal),
@@ -93,7 +93,7 @@ test("runner compares exact statuses, measures monotonic duration, and never pas
 test("runner classifies timeouts, sanitizes network failures, and discards cancellations", async () => {
   const clock = new TestClock();
   const caller = new AbortController();
-  const options = { method: "GET", expectedStatus: 200, timeout: 100, fixture: { kind: "timeout" } } as const;
+  const options = { method: "GET", expectedStatus: 200, timeout: 100, target: { kind: "timeout" } } as const;
   const timeout = runCheck(simulatedTransport, clock, options, caller.signal);
   clock.advance(100);
   assert.deepEqual(await timeout, { status: "DOWN", statusCode: null, responseTime: null, errorMessage: "TIMEOUT" });
