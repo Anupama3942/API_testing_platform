@@ -11,6 +11,7 @@ import { createGatedLiveWorker } from "../src/monitoring/gated-live-wiring";
 import { createOperatorGrant, revokeOperatorGrant } from "../src/monitoring/grant-store";
 import type { Clock } from "../src/monitoring/contracts";
 import type { LiveNetwork } from "../src/monitoring/live-transport";
+import { acquireWorkerLease } from "../src/monitoring/worker-policy";
 import { WorkerRuntimeError } from "../src/monitoring/worker-runtime";
 
 const MOCK_HOST = "api.fixture-live.example.org";
@@ -368,5 +369,108 @@ test("end-to-end gated LIVE pipeline (mocked transport): checks, analytics, inci
     assert.equal(healthJson.includes(MOCK_PUBLIC_IP), false);
   } finally {
     assert.equal(await handle.worker.stop(), true);
+  }
+});
+
+test("gated LIVE worker recovers cleanly across restart, preserves advisory lease, enforces >=60s floor, and opens incident", async () => {
+  const dbUrl = process.env.DATABASE_URL;
+  assert.ok(dbUrl);
+  const lockKey = `gated-live-restart:${randomUUID()}`;
+
+  const user = await prisma.user.create({
+    data: {
+      name: "Live Restart Owner",
+      email: `live-restart-${randomUUID()}@example.test`,
+      passwordHash: "fixture-hash-not-a-secret",
+    },
+    select: { id: true },
+  });
+  createdUserIds.push(user.id);
+
+  const monitor = await prisma.monitor.create({
+    data: {
+      userId: user.id,
+      name: "Restart Fixture API",
+      url: MOCK_URL,
+      method: HttpMethod.GET,
+      interval: 60,
+      timeout: 5000,
+      expectedStatus: 200,
+      isActive: true,
+    },
+  });
+
+  await createOperatorGrant(prisma, {
+    monitorId: monitor.id,
+    userId: user.id,
+    approvedUrl: MOCK_URL,
+    approvedMethod: HttpMethod.GET,
+    approvedAddresses: [MOCK_PUBLIC_IP],
+    approvedBy: "security-reviewer",
+  });
+
+  const clock = new DeterministicClock();
+  const net1 = createMockLiveNetwork([500]);
+  const w1 = await createGatedLiveWorker({
+    liveActivationApproved: true,
+    environment: {},
+    prisma,
+    confirmation: confirmationDatabase,
+    network: net1.network,
+    clock,
+    heartbeatIntervalMs: 300_000,
+    heartbeatStaleMs: 600_000,
+    acquireLease: (onLost) => acquireWorkerLease(dbUrl, lockKey, onLost),
+  });
+
+  await w1.worker.start();
+  await clock.fireNextTick();
+  await waitForCheckCount(monitor.id, 1);
+  assert.equal(net1.requestCount(), 1);
+  assert.equal(await prisma.incident.count({ where: { monitorId: monitor.id } }), 0);
+  // Stop cleanly and release PostgreSQL advisory lease.
+  assert.equal(await w1.worker.stop(), true);
+
+  // Restart replacement worker with same lock key only 30s later (< 60s floor).
+  clock.advanceOnly(30_000);
+  const net2 = createMockLiveNetwork([500]);
+  const w2 = await createGatedLiveWorker({
+    liveActivationApproved: true,
+    environment: {},
+    prisma,
+    confirmation: confirmationDatabase,
+    network: net2.network,
+    clock,
+    heartbeatIntervalMs: 300_000,
+    heartbeatStaleMs: 600_000,
+    acquireLease: (onLost) => acquireWorkerLease(dbUrl, lockKey, onLost),
+  });
+
+  try {
+    await w2.worker.start();
+    assert.equal(w2.worker.health().state, "READY");
+
+    // Scan at +30s must NOT dispatch a second check before 60s elapses.
+    await clock.fireNextTick();
+    await new Promise((r) => setTimeout(r, 150));
+    assert.equal(net2.requestCount(), 0);
+    assert.equal(await prisma.monitorCheck.count({ where: { monitorId: monitor.id, source: CheckSource.LIVE } }), 1);
+
+    // Advance past 60s total (+35s more -> +65s); second DOWN check opens LIVE incident + notification.
+    clock.advanceOnly(35_000);
+    await clock.fireNextTick();
+    await waitForCheckCount(monitor.id, 2);
+    assert.equal(net2.requestCount(), 1);
+
+    const incidents = await prisma.incident.findMany({ where: { monitorId: monitor.id } });
+    assert.equal(incidents.length, 1);
+    assert.equal(incidents[0].source, CheckSource.LIVE);
+    assert.equal(incidents[0].status, IncidentStatus.OPEN);
+
+    const notifications = await prisma.notification.findMany({ where: { userId: user.id } });
+    assert.equal(notifications.length, 1);
+    assert.equal(notifications[0].eventType, NotificationEventType.INCIDENT_OPENED);
+  } finally {
+    assert.equal(await w2.worker.stop(), true);
   }
 });
