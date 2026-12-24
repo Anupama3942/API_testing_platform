@@ -20,6 +20,7 @@ import type {
   NotificationUnreadData,
 } from "./notification.contracts";
 import { NOTIFICATION_PAGINATION } from "./notification.contracts";
+import { isNotificationEventEnabled } from "./notification-preference.service";
 import type {
   ListNotificationsQuery,
   UnreadCountQuery,
@@ -191,6 +192,7 @@ export async function createIncidentNotification(
   },
 ): Promise<void> {
   if (input.source === CheckSource.UNKNOWN) return;
+  if (!(await isNotificationEventEnabled(tx, input.userId, input.eventType))) return;
   const copy = buildNotificationCopy({
     eventType: input.eventType,
     source: input.source,

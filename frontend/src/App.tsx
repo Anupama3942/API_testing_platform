@@ -12,6 +12,7 @@ import IncidentDetailPage from "./features/incidents/IncidentDetailPage";
 import IncidentsPage from "./features/incidents/IncidentsPage";
 import MonitorsPage from "./features/monitors/MonitorsPage";
 import NotificationsPage from "./features/notifications/NotificationsPage";
+import NotificationSettingsPage from "./features/notifications/NotificationSettingsPage";
 import AuthPage from "./pages/AuthPage";
 import DashboardPage from "./pages/DashboardPage";
 import NotFoundPage from "./pages/NotFoundPage";
@@ -61,6 +62,7 @@ export default function App() {
                 <Route path="/incidents" element={<IncidentsPage />} />
                 <Route path="/incidents/:id" element={<IncidentDetailPage />} />
                 <Route path="/notifications" element={<NotificationsPage />} />
+                <Route path="/settings/notifications" element={<NotificationSettingsPage />} />
               </Route>
             </Route>
             <Route path="*" element={<NotFoundPage />} />

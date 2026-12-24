@@ -4,6 +4,7 @@ import { api, ApiError } from "../api/client";
 import type {
   AnalyticsOverviewQuery, Credentials, IncidentListQuery, MonitorAnalyticsQuery,
   MonitorChecksQuery, MonitorFields, MonitorQuery, NotificationListQuery,
+  UpdateNotificationPreferencesInput,
 } from "../api/contracts";
 import { AuthContext } from "./auth-context";
 import type { AuthState } from "./auth-context";
@@ -150,12 +151,17 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
     protectedRequest(signal, (token, pending) => api.unreadNotificationCount(token, pending)), [protectedRequest]);
   const markNotificationRead = useCallback((id: string, signal: AbortSignal) =>
     protectedRequest(signal, (token, pending) => api.markNotificationRead(token, id, pending)), [protectedRequest]);
+  const getNotificationPreferences = useCallback((signal: AbortSignal) =>
+    protectedRequest(signal, api.getNotificationPreferences), [protectedRequest]);
+  const updateNotificationPreferences = useCallback((input: UpdateNotificationPreferencesInput, signal: AbortSignal) =>
+    protectedRequest(signal, (token, pending) => api.updateNotificationPreferences(token, input, pending)), [protectedRequest]);
 
   return (
     <AuthContext.Provider value={{
       state, signIn, signOut, loadMonitors, listMonitors, getMonitor, createMonitor, updateMonitor, deleteMonitor,
       getAnalyticsOverview, getMonitorAnalytics, getMonitorChecks, listIncidents, getIncident,
       listNotifications, getUnreadNotificationCount, markNotificationRead,
+      getNotificationPreferences, updateNotificationPreferences,
     }}>
       {children}
     </AuthContext.Provider>

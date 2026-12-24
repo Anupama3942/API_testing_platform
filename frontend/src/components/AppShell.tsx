@@ -48,6 +48,7 @@ export default function AppShell({ children, name }: { children: ReactNode; name
           <NavLink to="/analytics" onClick={() => setExpanded(false)}><Icon name="chart" /> Analytics</NavLink>
           <NavLink to="/incidents" onClick={() => setExpanded(false)}><Icon name="alert" /> Incidents</NavLink>
           <NavLink to="/notifications" onClick={() => setExpanded(false)}><Icon name="bell" /> Notifications</NavLink>
+          <NavLink to="/settings/notifications" onClick={() => setExpanded(false)}><Icon name="settings" /> Notification settings</NavLink>
           {overview && <>
             <a href="#recent-monitors" onClick={() => setExpanded(false)}><Icon name="list" /> Recent monitors</a>
             <a href="#system-health" onClick={() => setExpanded(false)}><Icon name="pulse" /> System health</a>

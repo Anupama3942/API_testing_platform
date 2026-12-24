@@ -18,8 +18,10 @@ import type {
   NotificationItem,
   NotificationListData,
   NotificationListQuery,
+  NotificationPreferences,
   NotificationUnreadData,
   PublicUser,
+  UpdateNotificationPreferencesInput,
 } from "../api/contracts";
 
 export type AuthState =
@@ -45,6 +47,11 @@ interface AuthContextValue {
   listNotifications: (query: NotificationListQuery, signal: AbortSignal) => Promise<NotificationListData>;
   getUnreadNotificationCount: (signal: AbortSignal) => Promise<NotificationUnreadData>;
   markNotificationRead: (id: string, signal: AbortSignal) => Promise<NotificationItem>;
+  getNotificationPreferences: (signal: AbortSignal) => Promise<NotificationPreferences>;
+  updateNotificationPreferences: (
+    input: UpdateNotificationPreferencesInput,
+    signal: AbortSignal,
+  ) => Promise<NotificationPreferences>;
 }
 
 export const AuthContext = createContext<AuthContextValue | null>(null);
