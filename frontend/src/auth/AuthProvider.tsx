@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { api, ApiError } from "../api/client";
 import type {
   AnalyticsOverviewQuery, Credentials, IncidentListQuery, MonitorAnalyticsQuery,
-  MonitorChecksQuery, MonitorFields, MonitorQuery,
+  MonitorChecksQuery, MonitorFields, MonitorQuery, NotificationListQuery,
 } from "../api/contracts";
 import { AuthContext } from "./auth-context";
 import type { AuthState } from "./auth-context";
@@ -144,11 +144,18 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
     protectedRequest(signal, (token, pending) => api.listIncidents(token, query, pending)), [protectedRequest]);
   const getIncident = useCallback((id: string, signal: AbortSignal) =>
     protectedRequest(signal, (token, pending) => api.getIncident(token, id, pending)), [protectedRequest]);
+  const listNotifications = useCallback((query: NotificationListQuery, signal: AbortSignal) =>
+    protectedRequest(signal, (token, pending) => api.listNotifications(token, query, pending)), [protectedRequest]);
+  const getUnreadNotificationCount = useCallback((signal: AbortSignal) =>
+    protectedRequest(signal, (token, pending) => api.unreadNotificationCount(token, pending)), [protectedRequest]);
+  const markNotificationRead = useCallback((id: string, signal: AbortSignal) =>
+    protectedRequest(signal, (token, pending) => api.markNotificationRead(token, id, pending)), [protectedRequest]);
 
   return (
     <AuthContext.Provider value={{
       state, signIn, signOut, loadMonitors, listMonitors, getMonitor, createMonitor, updateMonitor, deleteMonitor,
       getAnalyticsOverview, getMonitorAnalytics, getMonitorChecks, listIncidents, getIncident,
+      listNotifications, getUnreadNotificationCount, markNotificationRead,
     }}>
       {children}
     </AuthContext.Provider>

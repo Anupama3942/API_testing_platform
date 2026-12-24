@@ -2,6 +2,7 @@ import {
   CheckSource,
   IncidentResolutionReason,
   IncidentStatus,
+  NotificationEventType,
   Prisma,
 } from "@prisma/client";
 import { database } from "../config/database";
@@ -30,6 +31,7 @@ import {
   sanitizeIncidentDisplayText,
 } from "./incident-lifecycle";
 import type { CheckRecordSnapshot } from "./incident-lifecycle";
+import { createIncidentNotification } from "./notification.service";
 import type { ListIncidentsQuery } from "../validators/incident.validator";
 
 const monitorProjectionSelect = {
@@ -105,12 +107,13 @@ function serializeIncident(row: RawIncidentRow): IncidentItem {
 export async function evaluateIncidentForCheck(
   tx: Prisma.TransactionClient,
   input: {
+    userId: string;
     monitorId: string;
     configResetAt: Date | null;
     currentCheck: CheckRecordSnapshot;
   },
 ): Promise<void> {
-  const { monitorId, configResetAt, currentCheck } = input;
+  const { userId, monitorId, configResetAt, currentCheck } = input;
   if (currentCheck.source === CheckSource.UNKNOWN) return;
 
   const [recentChecks, openIncident, latestResolved] = await Promise.all([
@@ -156,7 +159,7 @@ export async function evaluateIncidentForCheck(
   if (decision.action === "NOOP") return;
 
   if (decision.action === "OPEN") {
-    await tx.incident.create({
+    const created = await tx.incident.create({
       data: {
         monitorId,
         source: currentCheck.source,
@@ -170,6 +173,14 @@ export async function evaluateIncidentForCheck(
         openedByCheckId: decision.openedByCheckId,
         lastCheckId: decision.lastCheckId,
       },
+      select: { id: true },
+    });
+    await createIncidentNotification(tx, {
+      userId,
+      incidentId: created.id,
+      eventType: NotificationEventType.INCIDENT_OPENED,
+      source: currentCheck.source,
+      errorCode: decision.errorCode,
     });
     return;
   }
@@ -189,7 +200,7 @@ export async function evaluateIncidentForCheck(
     return;
   }
 
-  await tx.incident.update({
+  const resolved = await tx.incident.update({
     where: { id: decision.incidentId },
     data: {
       status: IncidentStatus.RESOLVED,
@@ -197,6 +208,15 @@ export async function evaluateIncidentForCheck(
       resolvedByCheckId: decision.resolvedByCheckId,
       resolutionReason: decision.resolutionReason,
     },
+    select: { id: true, errorCode: true },
+  });
+  await createIncidentNotification(tx, {
+    userId,
+    incidentId: resolved.id,
+    eventType: NotificationEventType.INCIDENT_RESOLVED,
+    source: currentCheck.source,
+    errorCode: resolved.errorCode ? sanitizeErrorCode(resolved.errorCode) : null,
+    resolutionReason: decision.resolutionReason,
   });
 }
 
@@ -206,12 +226,13 @@ export async function evaluateIncidentForCheck(
  */
 export async function resolveIncidentsOnConfigReset(
   tx: Prisma.TransactionClient,
+  userId: string,
   monitorId: string,
   resetAt: Date,
 ): Promise<void> {
   const openIncidents = await tx.incident.findMany({
     where: { monitorId, status: IncidentStatus.OPEN },
-    select: { id: true, startedAt: true },
+    select: { id: true, source: true, errorCode: true, startedAt: true },
   });
   for (const incident of openIncidents) {
     const resolvedAt = incident.startedAt.getTime() > resetAt.getTime()
@@ -224,6 +245,14 @@ export async function resolveIncidentsOnConfigReset(
         resolvedAt,
         resolutionReason: IncidentResolutionReason.CONFIG_RESET,
       },
+    });
+    await createIncidentNotification(tx, {
+      userId,
+      incidentId: incident.id,
+      eventType: NotificationEventType.INCIDENT_RESOLVED,
+      source: incident.source,
+      errorCode: incident.errorCode ? sanitizeErrorCode(incident.errorCode) : null,
+      resolutionReason: IncidentResolutionReason.CONFIG_RESET,
     });
   }
 }

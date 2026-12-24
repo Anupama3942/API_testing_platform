@@ -7,12 +7,13 @@ import authRoutes from "./routes/auth.routes";
 import analyticsRoutes from "./routes/analytics.routes";
 import incidentRoutes from "./routes/incident.routes";
 import monitorRoutes from "./routes/monitor.routes";
+import notificationRoutes from "./routes/notification.routes";
 
 const app = express();
 
 app.disable("x-powered-by");
 
-app.use(["/api/auth", "/api/monitors", "/api/analytics", "/api/incidents"], (_req, res, next) => {
+app.use(["/api/auth", "/api/monitors", "/api/analytics", "/api/incidents", "/api/notifications"], (_req, res, next) => {
   res.set("Cache-Control", "no-store");
   next();
 });
@@ -25,10 +26,11 @@ app.use(
   })
 );
 
-// Authenticate monitor, analytics, and incident requests before parsing their bodies.
+// Authenticate monitor, analytics, incident, and notification requests before parsing their bodies.
 app.use("/api/monitors", monitorRoutes);
 app.use("/api/analytics", analyticsRoutes);
 app.use("/api/incidents", incidentRoutes);
+app.use("/api/notifications", notificationRoutes);
 
 // JSON middleware
 

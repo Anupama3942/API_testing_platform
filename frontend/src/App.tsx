@@ -11,6 +11,7 @@ import MonitorAnalyticsPage from "./features/analytics/MonitorAnalyticsPage";
 import IncidentDetailPage from "./features/incidents/IncidentDetailPage";
 import IncidentsPage from "./features/incidents/IncidentsPage";
 import MonitorsPage from "./features/monitors/MonitorsPage";
+import NotificationsPage from "./features/notifications/NotificationsPage";
 import AuthPage from "./pages/AuthPage";
 import DashboardPage from "./pages/DashboardPage";
 import NotFoundPage from "./pages/NotFoundPage";
@@ -59,6 +60,7 @@ export default function App() {
                 <Route path="/monitors/:id/analytics" element={<MonitorAnalyticsPage />} />
                 <Route path="/incidents" element={<IncidentsPage />} />
                 <Route path="/incidents/:id" element={<IncidentDetailPage />} />
+                <Route path="/notifications" element={<NotificationsPage />} />
               </Route>
             </Route>
             <Route path="*" element={<NotFoundPage />} />

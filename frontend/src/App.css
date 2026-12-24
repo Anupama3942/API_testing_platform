@@ -98,9 +98,16 @@
   background: var(--surface);
 }
 .header-leading, .header-account { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
-.header-label { font-size: 13px; font-weight: 600; }
+.header-leading { flex: 1 1 auto; }
+.header-account { flex: none; }
+.header-label { font-size: 13px; font-weight: 600; min-width: 0; line-height: 1.2; overflow-wrap: anywhere; }
 .header-user { display: none; }
 .menu-toggle { width: 44px; flex: none; border-color: var(--border); }
+@media (max-width: 399px) {
+  .app-header { gap: var(--space-1); padding-inline: var(--space-2); }
+  .header-leading, .header-account { gap: var(--space-1); }
+  .header-account .button { padding-inline: var(--space-2); }
+}
 .sidebar { grid-area: sidebar; display: none; padding: var(--space-2) var(--space-3); background: var(--surface); }
 .sidebar[data-open="true"] { display: block; border-bottom: 1px solid var(--border); }
 .sidebar-brand { display: none; }

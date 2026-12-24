@@ -76,6 +76,7 @@ export function createCheckRepository(
           select: { configResetAt: true },
         });
         await evaluateIncidentForCheck(tx, {
+          userId: candidate.userId,
           monitorId: candidate.id,
           configResetAt: monitorMeta?.configResetAt ?? null,
           currentCheck: createdCheck,

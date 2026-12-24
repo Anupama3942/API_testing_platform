@@ -48,7 +48,7 @@ async function mockApi(page: Page, options: {
     }
 
     const authorization = request.headers().authorization;
-    const isPrivate = url.pathname === "/api/auth/me" || url.pathname === "/api/monitors";
+    const isPrivate = url.pathname === "/api/auth/me" || url.pathname === "/api/monitors" || url.pathname === "/api/notifications/unread-count";
     seen.push({ path, authenticated: Boolean(authorization), hasBody: request.postData() !== null });
     expect(isPrivate ? authorization === `Bearer ${bearer}` : authorization === undefined).toBe(true);
     const reply = (status: number, json: unknown) => route.fulfill({ status, json, headers });
@@ -63,6 +63,9 @@ async function mockApi(page: Page, options: {
         break;
       case "/api/auth/me":
         await reply(200, success(profile));
+        break;
+      case "/api/notifications/unread-count":
+        await reply(200, success({ unreadCount: 0, unreadBySource: { LIVE: 0, SIMULATED: 0, UNKNOWN: 0 } }));
         break;
       case "/api/monitors?page=1&limit=5":
         await reply(200, summary());
