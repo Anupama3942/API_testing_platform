@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import type { CheckRepository } from "./check-repository";
 import { runCheck } from "./check-runner";
-import type { Candidate, Clock, ControlledTransport, Report } from "./contracts";
-import type { Approval, DestinationPolicy } from "./destination-policy";
+import { DestinationDenied } from "./contracts";
+import type { Candidate, CheckTransport, Clock, Report } from "./contracts";
+import type { DestinationPolicy } from "./destination-policy";
 import { MonitorWriteError } from "./monitor-changes";
 import type { MonitorChanges } from "./monitor-changes";
 
@@ -23,16 +24,17 @@ interface Job {
   done: Promise<void>;
 }
 
-interface Options {
+interface Options<T> {
   repository: CheckRepository;
-  policy: DestinationPolicy;
-  transport: ControlledTransport;
+  policy: DestinationPolicy<T>;
+  transport: CheckTransport<T>;
+  maximumTimeout?: number;
   clock: Clock;
   changes: MonitorChanges;
   report: Report;
 }
 
-export class MonitoringScheduler {
+export class MonitoringScheduler<T> {
   private readonly jobs = new Map<string, Job>();
   private readonly failures = new Map<string, { until: number; ticks: number; settings: string }>();
   private readonly generations = new Map<string, number>();
@@ -43,7 +45,7 @@ export class MonitoringScheduler {
   private stopped?: Promise<void>;
   private cursor = "";
 
-  constructor(private readonly options: Options) {}
+  constructor(private readonly options: Options<T>) {}
 
   start(): void {
     if (this.running || this.stopped) return;
@@ -65,6 +67,7 @@ export class MonitoringScheduler {
     for (const job of this.jobs.values()) job.controller.abort();
     this.stopped = Promise.allSettled([this.poll, ...Array.from(this.jobs.values(), (job) => job.done)])
       .then(async () => {
+        await this.options.repository.dispatchAuthorization?.drain();
         await this.options.changes.reconcileWorkerChecks();
         this.failures.clear();
         this.generations.clear();
@@ -119,7 +122,7 @@ export class MonitoringScheduler {
             jobs.filter(({ userId }) => userId === candidate.userId).length >= ACCOUNT_LIMIT) continue;
 
         this.cursor = candidate.id;
-        this.admit(candidate, approval);
+        this.admit(candidate, approval.destination);
       }
     } catch {
       report("SCAN_FAILED");
@@ -138,36 +141,56 @@ export class MonitoringScheduler {
     return this.generations.get(id) ?? 0;
   }
 
-  private admit(candidate: Candidate, approval: Approval): void {
+  private admit(candidate: Candidate, destination: string): void {
     const { changes, report } = this.options;
     const controller = new AbortController();
     const generation = this.generation(candidate.id);
     const untrack = changes.track(candidate.id, controller);
     const done = Promise.resolve()
-      .then(() => this.execute(candidate, approval, controller.signal, generation))
+      .then(() => this.execute(candidate, controller.signal, generation))
       .catch((error: unknown) => {
         if (error instanceof MonitorWriteError && error.code === "MONITOR_WRITE_UNCONFIRMED") {
           report("PERSISTENCE_UNCONFIRMED");
         } else if (!controller.signal.aborted && generation === this.generation(candidate.id)) {
           this.backoff(candidate);
-          report("CHECK_FAILED");
+          report(error instanceof DestinationDenied ? "DESTINATION_DENIED" : "CHECK_FAILED");
         }
       })
       .finally(() => {
         untrack();
         this.jobs.delete(candidate.id);
       });
-    this.jobs.set(candidate.id, { userId: candidate.userId, destination: approval.destination, controller, done });
+    this.jobs.set(candidate.id, { userId: candidate.userId, destination, controller, done });
   }
 
-  private async execute(candidate: Candidate, approval: Approval, signal: AbortSignal, generation: number): Promise<void> {
-    const { changes, clock, repository, report, transport } = this.options;
+  private async execute(candidate: Candidate, signal: AbortSignal, generation: number): Promise<void> {
+    const { changes, clock, repository, report, transport, policy, maximumTimeout } = this.options;
     if (signal.aborted) return;
     const current = await repository.isCurrent(candidate);
     if (!current || signal.aborted) return;
+    const approval = policy.approve(candidate);
+    if (!approval) throw new DestinationDenied();
 
     const attemptId = randomUUID();
-    const outcome = await runCheck(transport, clock, { ...candidate, fixture: approval.fixture }, signal);
+    const { dispatchAuthorization } = repository;
+    let authorizationRequested = false;
+    const outcome = await runCheck(transport, clock, {
+      method: candidate.method, expectedStatus: candidate.expectedStatus,
+      timeout: Math.min(candidate.timeout, maximumTimeout ?? candidate.timeout), target: approval.target,
+      dispatch: dispatchAuthorization && {
+        attemptId,
+        authorize: (scope, attempt) => {
+          if (authorizationRequested || scope.attemptId !== attemptId) throw new DestinationDenied();
+          authorizationRequested = true;
+          return dispatchAuthorization.authorize(candidate, scope, attempt, () => {
+            if (!this.running || generation !== this.generation(candidate.id) || !policy.approve(candidate)) {
+              throw new DestinationDenied();
+            }
+            changes.assertReadable(candidate.userId, candidate.id);
+          });
+        },
+      },
+    }, signal);
     if (!outcome || signal.aborted) return;
 
     const saved = await changes.exclusive(candidate.id, async () => {

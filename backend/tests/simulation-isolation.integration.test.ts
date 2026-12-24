@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:net";
 import { randomUUID } from "node:crypto";
@@ -76,6 +76,30 @@ test("compiled simulated startup fails before opening HTTP when provenance colum
 function socketUrl(role: string, password: string, database: string): string {
   return `postgresql://${role}:${encodeURIComponent(password)}@localhost/${database}?host=%2Frun%2Fmonitoring-simulation`;
 }
+
+test("compiled live startup exits before attempting HTTP binding or worker start", () => {
+  assert.ok(provisioned.SIMULATION_DB_PASSWORD);
+  const output = spawnSync(process.execPath, ["-e", `
+    require("node:net").Server.prototype.listen = () => process.exit(91);
+    require("./dist/monitoring/scheduler.js").MonitoringScheduler.prototype.start = () => process.exit(92);
+    require("./dist/server.js");
+  `], {
+    env: {
+      ...provisioned, MONITORING_MODE: "live", NODE_ENV: "production", JWT_SECRET: signingKey,
+      DATABASE_URL: socketUrl("phase1_runner", provisioned.SIMULATION_DB_PASSWORD, "phase1_verified"),
+      MONITORING_LIVE_EGRESS: "restricted",
+      MONITORING_LIVE_GRANTS_JSON: JSON.stringify([{
+        monitorId: randomUUID(), userId: randomUUID(), url: "https://api.fixture.example.org/ready",
+        method: "GET", addresses: ["93.184.215.14"],
+      }]),
+    },
+    encoding: "utf8", timeout: 3500,
+  });
+  assert.ifError(output.error);
+  assert.equal(output.status, 1, "HTTP binding and scheduler start have distinct exit codes");
+  assert.equal(output.stdout, "");
+  assert.match(output.stderr, /LIVE_MONITORING_UNAVAILABLE/);
+});
 
 for (const [label, setup, restore] of [
   ["table UPDATE",
@@ -202,7 +226,7 @@ test("dedicated confirmation binds to the disposable service and revalidates rev
   }
 });
 
-async function compiledServer(mode: "off" | "simulated", input: NodeJS.ProcessEnv) {
+async function compiledServer(mode: "simulated" | undefined, input: NodeJS.ProcessEnv) {
   const socket = createServer();
   let port: number;
   try {
@@ -216,8 +240,11 @@ async function compiledServer(mode: "off" | "simulated", input: NodeJS.ProcessEn
     await new Promise<void>((resolve) => socket.close(() => resolve()));
   }
 
+  const env: NodeJS.ProcessEnv = { ...input, JWT_SECRET: signingKey, PORT: String(port) };
+  if (mode) env.MONITORING_MODE = mode;
+  else delete env.MONITORING_MODE;
   const child = spawn(process.execPath, ["dist/server.js"], {
-    env: { ...input, MONITORING_MODE: mode, JWT_SECRET: signingKey, PORT: String(port) },
+    env,
     stdio: ["ignore", "pipe", "ignore"],
   });
   const ready = deferred<void>();
@@ -242,7 +269,7 @@ async function compiledServer(mode: "off" | "simulated", input: NodeJS.ProcessEn
   try {
     await waitForEvent(Promise.race([ready.promise, finished.then(() => {
       throw new Error("Compiled API exited before startup");
-    })]), `compiled ${mode} API startup`, 3500);
+    })]), `compiled ${mode ?? "default-off"} API startup`, 3500);
     return { stop, origin: `http://127.0.0.1:${port}` };
   } catch (error) {
     if (child.exitCode === null) child.kill("SIGKILL");
@@ -251,7 +278,7 @@ async function compiledServer(mode: "off" | "simulated", input: NodeJS.ProcessEn
   }
 }
 
-test("compiled simulation saves labeled data and the same check survives a restart and worker-off startup", async () => {
+test("compiled simulation saves labeled data and the same check survives a restart and default-off startup", async () => {
   const database = await openSimulationDatabase(provisioned);
   const id = randomUUID();
   const owner = randomUUID();
@@ -291,7 +318,7 @@ test("compiled simulation saves labeled data and the same check survives a resta
     assert.deepEqual(await read(), saved);
     await api.stop();
     assert.ok(provisioned.SIMULATION_DB_PASSWORD);
-    api = await compiledServer("off", {
+    api = await compiledServer(undefined, {
       DATABASE_URL: socketUrl("phase1_runner", provisioned.SIMULATION_DB_PASSWORD, "phase1_verified"),
     });
     const health = await fetch(`${api.origin}/api/health/database`, { signal: AbortSignal.timeout(1500) });

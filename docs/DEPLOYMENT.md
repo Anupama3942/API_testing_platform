@@ -21,7 +21,17 @@ flowchart LR
 
 For Day 13, choose a hosting target with the owner, centralize and verify frontend API configuration, and provision separate environment secrets. Build from the lockfiles and test the artifact. Apply reviewed migrations as a separate step to the intended database, verify health and authorization over HTTPS, and confirm logs omit sensitive context. Prepare an artifact rollback and validate database recovery separately because application rollback may leave database changes in place.
 
-Real outbound checking stays disabled until its destination enforcement and egress controls have been independently verified and approved. See the [security design](SECURITY_DESIGN.md) and [Day 07 configuration](day-07-monitoring-engine.md#operator-configuration).
+This release rejects `MONITORING_MODE=live` before HTTP binds or a worker starts, even when operator grant and egress settings are supplied. Keep ordinary deployments on `off` and use `simulated` only with the isolated database described below. [Day 07B release gate](day-07b-live-monitoring.md)
+
+## Live monitoring egress
+
+These requirements apply to a future approved rollout. The product owner approved bounded authorization for controlled development. The startup gate remains in force until independent security review, deployment verification, and separate activation approval. [ADR 0004](adr/0004-bounded-live-dispatch-authorization.md)
+
+1. Use a dedicated non-production worker environment with a single application instance. Keep `MONITORING_MODE=off` through provisioning and verification.
+2. Deny egress by default. Permit only the required trusted DNS resolvers, PostgreSQL service, and TCP port 443 to the exact public IPs listed in the operator grants. Deny internal, loopback, link-local, metadata, and multicast access for check traffic. Confirm that overlays, translations, and transparent proxies cannot route approved check traffic to internal services. Give the process no proxy credentials or environment proxy configuration.
+3. Verify the policy with controlled authorized fixtures from the actual worker environment. Confirm both allowed destinations and denied destinations, and verify the allowed peers and normal certificate validation. Local application tests do not verify the deployment firewall.
+4. Require exact operator grants and the existing provenance migration for any approved rollout. Treat the egress setting as an operator attestation. Verify the actual network policy independently and keep real values out of the repository. [Grant format and request lifecycle](day-07b-live-monitoring.md)
+5. Stop the worker before revoking or changing grants or firewall permissions. To roll back, restart with `MONITORING_MODE=off` after resolving any quarantined operations using the recovery procedure below. Existing check history retains its source.
 
 ## Simulation database boundary
 

@@ -89,7 +89,9 @@ function mutate<T>(
         return result;
       } catch (error) {
         const rolledBack = error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034";
-        if (!rolledBack || !serializable || coordinated || attempt >= 3) {
+        // P2034 confirms rollback. The process guard remains held by mutate() while
+        // a fresh transaction rereads ownership and configuration on the next attempt.
+        if (!rolledBack || !serializable || signal?.aborted || attempt >= 3) {
           throw error;
         }
       }
