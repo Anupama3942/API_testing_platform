@@ -174,6 +174,7 @@ export async function startWorkerProcess(
   const logger = createWorkerLogger(workerId, args.mode, options.logSink);
 
   // ADR 0004 hard gate: NO environment variable or CLI flag can activate unattended LIVE monitoring.
+  // The tested gated-live wiring lives in ./gated-live-wiring.ts and stays unwired here until sign-off.
   if (args.mode === "gated-live") {
     logger.error("worker.error", { category: "LIVE_ACTIVATION_BLOCKED" });
     throw new WorkerCliError("LIVE_ACTIVATION_BLOCKED");

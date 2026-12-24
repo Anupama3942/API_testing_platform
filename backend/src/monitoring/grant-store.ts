@@ -4,6 +4,7 @@ import { MAX_GRANTS } from "./contracts";
 import type { DispatchTarget } from "./contracts";
 import type { DestinationPolicy } from "./destination-policy";
 import { endpointUrl, MAX_LIVE_ADDRESSES, publicAddress } from "./live-destination-policy";
+import type { LiveEndpoint, LivePolicy, LiveTarget } from "./live-destination-policy";
 import { boundedTransaction } from "./monitor-transaction";
 
 export interface ValidatedMonitoringGrant {
@@ -216,6 +217,88 @@ export async function createDatabaseGrantPolicy(
         rejectedCount: loaded.rejectedCount,
       };
     },
+  };
+}
+
+/**
+ * Adapts a PostgreSQL-backed `DatabaseGrantPolicy` into the `LivePolicy` contract
+ * required by `createLiveTransport`. Returns a reference-stable frozen `LiveEndpoint`
+ * while the grant remains active and unchanged so `policy.authorize(target) !== endpoint`
+ * synchronously catches any revocation, expiry, or grant mutation across `await`.
+ */
+export function createDatabaseLivePolicy(
+  dbPolicy: DatabaseGrantPolicy,
+  options: { now?: () => Date; isRevoked?: (monitorId: string) => boolean } = {},
+): LivePolicy {
+  const now = options.now ?? (() => new Date());
+  const isRevoked = options.isRevoked ?? (() => false);
+  const endpoints = new Map<string, { signature: string; endpoint: LiveEndpoint }>();
+
+  const authorize = (target: LiveTarget): LiveEndpoint | null => {
+    if (isRevoked(target.id)) {
+      endpoints.delete(target.id);
+      return null;
+    }
+    if (target.method !== "GET" && target.method !== "HEAD") {
+      endpoints.delete(target.id);
+      return null;
+    }
+    const grant = dbPolicy.getGrant(target.id);
+    if (!grant) {
+      endpoints.delete(target.id);
+      return null;
+    }
+    if (grant.expiresAt !== null && grant.expiresAt.getTime() <= now().getTime()) {
+      endpoints.delete(target.id);
+      return null;
+    }
+    if (
+      grant.userId !== target.userId ||
+      grant.url !== target.url ||
+      grant.method !== target.method
+    ) {
+      return null;
+    }
+    const signature = JSON.stringify([
+      grant.id,
+      grant.userId,
+      grant.url,
+      grant.method,
+      grant.hostname,
+      grant.path,
+      grant.addresses,
+    ]);
+    const cached = endpoints.get(target.id);
+    if (cached && cached.signature === signature) {
+      return cached.endpoint;
+    }
+    const endpoint: LiveEndpoint = Object.freeze({
+      hostname: grant.hostname,
+      path: grant.path,
+      addresses: Object.freeze([...grant.addresses]),
+    });
+    endpoints.set(target.id, { signature, endpoint });
+    return endpoint;
+  };
+
+  return {
+    get monitorIds() {
+      return Object.freeze(dbPolicy.monitorIds.filter((id) => !isRevoked(id)));
+    },
+    approve(candidate) {
+      const endpoint = authorize(candidate);
+      if (!endpoint) return null;
+      return {
+        destination: endpoint.hostname,
+        target: {
+          id: candidate.id,
+          userId: candidate.userId,
+          url: candidate.url,
+          method: candidate.method,
+        },
+      };
+    },
+    authorize,
   };
 }
 

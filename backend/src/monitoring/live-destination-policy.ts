@@ -46,7 +46,7 @@ export function endpointUrl(value: string): URL | null {
 }
 
 export type LiveTarget = DispatchTarget;
-interface LiveEndpoint {
+export interface LiveEndpoint {
   readonly hostname: string;
   readonly path: string;
   readonly addresses: readonly string[];
